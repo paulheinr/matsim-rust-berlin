@@ -39,7 +39,7 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
   before the merge. After the merge: remove `branch`, `cargo update -p matsim-rust`, rebuild locally and on the cluster.
   Since 2026-12-11 the dependency is the branch `ph/service-readiness` (on top of `ph/early-requests`, pushed, no PR
   yet; `Cargo.lock` pins 960d35cd): readiness signals instead of the global barrier, see the runs with external
-  routers in Workflow. Not built on the cluster yet.
+  routers in Workflow. Built on the cluster on 2026-12-11 (binary `db42f1610810`).
 - matsim-berlin on the cluster (`~/scratch/iterations-rust/matsim-berlin`): branch `ph/v7.1.1-dsim` at bd866a13 since
   2026-11-10, jar `matsim-berlin-7.1-SNAPSHOT-v7.1.1-3-gbd866a1.jar` (MATSim 2027.0-PR5260, `--scoring-config`,
   `TripsAndLegsCsvWriter`), built by the user with `./mvnw clean package -DskipTests`. The older jar of ff27314
@@ -649,7 +649,12 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
       - The loop took 49.5 s instead of 45.7 s, but routing (mean 3.03 instead of 2.76 ms) and hour 5 were 8-10 %
         slower too, so the Mac was slower in that run (one run each).
       - The three integration scenarios give the same events.
-    - **Cluster:** not measured there yet.
+    - **Cluster (2026-12-11):**
+      - Cluster repo at 693c13b, binary `db42f1610810` (matsim-rust 960d35cd).
+      - Router jar `parallel-qsim-berlin-1.0-693c13b.jar` (sha256 ff595e00e9f8), built locally and copied.
+      - The router no longer knows `--warmup-requests`, so a copy of `mobsim-e.toml` must drop it from
+        `ROUTER_ARGS`.
+      - Not measured there yet.
 - `~/scratch/rust-pt-routing` holds the older async-routing project. Its results are in
   `runs-svn/matsim-rust/async-routing-2026`.
 - Tools on the cluster: `uv` and `python3` (`~/scratch/miniforge3/bin`), `svn`, `rsync` 3.2.7, Slurm. Locally, `rsync`
