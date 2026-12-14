@@ -40,6 +40,9 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
   Since 2026-12-11 the dependency is the branch `ph/service-readiness` (on top of `ph/early-requests`, pushed, no PR
   yet; `Cargo.lock` pins 960d35cd): readiness signals instead of the global barrier, see the runs with external
   routers in Workflow. Built on the cluster on 2026-12-11 (binary `db42f1610810`).
+  Since 2026-12-14 the dependency is main again (no `branch`; `Cargo.lock` pins 999fe5ea): #368 merged as 57a39d01,
+  `ph/service-readiness` merged as matsim-vsp/matsim-rust#369 (999fe5ea), both with the user's go. The tree of
+  999fe5ea is identical to 960d35cd. Cluster repo at 539502f, binary `42d7c6742cbd` (built 2026-12-14).
 - matsim-berlin on the cluster (`~/scratch/iterations-rust/matsim-berlin`): branch `ph/v7.1.1-dsim` at bd866a13 since
   2026-11-10, jar `matsim-berlin-7.1-SNAPSHOT-v7.1.1-3-gbd866a1.jar` (MATSim 2027.0-PR5260, `--scoring-config`,
   `TripsAndLegsCsvWriter`), built by the user with `./mvnw clean package -DskipTests`. The older jar of ff27314
@@ -534,8 +537,10 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
   - Results of C:
     - The routers are not the bottleneck: queue before `getRoute` p95 <= 0.25 ms (> 1 ms for 0.1-0.5 % of the
       requests), requeue after the version p95 <= 0.3 ms, lock, apply and settle of a delta p95 <= 0.06 ms. A delta
-      arrives p50 0.3-4 ms, p95 20-32 ms after the simulation reached 60 k. Routing p50 1.6-2.3 ms, p95 20-26 ms. That
-      gRPC and the routing share one executor does not matter.
+      arrives p50 0.3-4 ms after the simulation reached 60 k. The p95 over all deltas (20-32 ms) is an artifact of
+      sim hours 0-3: there are few requests, so the estimate of the wall time is poor (p95 80-400 ms, also negative
+      values). From hour 5 on, p95 is 4-17 ms (checked in mobsim-e on 2026-12-14). Routing p50 1.6-2.3 ms, p95
+      20-26 ms. That gRPC and the routing share one executor does not matter.
     - The lateness estimate from the router logs alone (wall clock of the router against `now` of the requests) holds:
       in mobsim-c-trace, 98 % of the 2,702 requests that blocked more than 1 ms (`blocking_recv`, joined by
       `request_uuid`) are estimated late, 0.3 % of the others; estimate - blocking median -0.23 ms; router clocks within
@@ -620,8 +625,20 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
     - **Lateness at g120-e60:** slack 0 108 (mobsim-d e60 138), early 2,910 (5,395, fewer because h = 180), re-asked
       97 (193). Late union 9.3 s, of which slack 0 only 0.5-0.8 s (control 13-14 s). The rest are normal requests
       (2.2 % late): their wall-time budget is (D - kΔ) / RTR with D - kΔ in [g, g + Δ), about 30 ms at RTR 5,000,
-      against routing p95 27 ms and delta delay p95 31 ms. So at g = 120 the faster loop limits itself; at g = 600
-      0.4-0.6 % are late (union 1.8-2.7 s), at g = 0 (h = 60) 8 % (28 s).
+      against routing p95 27 ms. So at g = 120 the faster loop limits itself; at g = 600 0.4-0.6 % are late (union
+      1.8-2.7 s), at g = 0 (h = 60) 8 % (28 s).
+    - **What makes the normal requests late** (2026-12-14, the user asked; computed ad hoc, not in
+      `mobsim_investigation.py`):
+      - **Routing:** the late requests of g120-e60 take p50 32-33 ms to route (all requests 2.3 ms). Waiting for the
+        version beyond the snapshot boundary takes p50 4 ms.
+      - **Counterfactual:** a first-order estimate, the speed of the loop held fixed. At g120-e60, the late union
+        drops from 9.2-9.3 s to 0.6-0.7 s if routing took no time, and to 5.4-5.5 s if the delta came at once. At
+        g600-e60, it drops from 1.8-2.7 s to 0.55-0.6 s and to 1.0-1.6 s.
+      - **Slow routing is a property of the request:** the same requests in both repetitions have Spearman 0.95.
+        The slowest 1 % of r1 take p50 47-48 ms in r2 too, and none of them is below 5 ms. p99 is 46-49 ms with
+        versions and 37 ms without.
+      - **Delta delay:** the median is about 4 ms at g120 and g600 but about 0 at g0. It is not known whether that
+        is the estimate or real.
     - **Trips against the control** (pt trips): g120-e60 20 differ (+11 h), delays-pretrip 59 (+2.8 h),
       delays-invehicle 0.2 % (+1.6 h). Most of the +11 h is one trip, berlin_626a227f_4 (+8.3 h, the same in the
       run with delays). It departs 12 s after D, but the route for D boards right after the walk to the stop, so the
@@ -655,6 +672,43 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
       - The router no longer knows `--warmup-requests`, so a copy of `mobsim-e.toml` must drop it from
         `ROUTER_ARGS`.
       - Not measured there yet.
+- Final experiments of the paper (planned on 2026-12-14 with the user), in phases, because the partitioning decides
+  the network of all later runs:
+  - **Phase 0, preparation:** matsim-rust main (above); a stub router with a fixed answer time; the bisection
+    networks; configs for "no pt" and "pt teleported" for DSim and QSim; grid keys in `cluster.py`.
+  - **Phase 1, events check:** `experiments/events-check{,-shm}.toml` (settings `cluster-mobsim.toml`, no routers):
+    1pct and 10pct, 128 partitions, events off/on, queue/FIFO, pt config with global sync, two repetitions, 16 jobs
+    of one node, limits 15/30 min. `-shm` sets `NODE_LOCAL_OUTPUT=1`: `run-sim.sh` then writes the rust output to
+    `/dev/shm` (about 378 GB on Lise) and moves it to the run directory afterwards (works: same files as on Lustre).
+    Submitted on 2026-12-14 with the user's go (binary `42d7c6742cbd`): events-check jobs 9763124-9763131,
+    events-check-shm 9763132-9763139, output in `output/experiments/submit-events-check{,-shm}.log`. All 16 completed
+    (exit 0, 1pct about 1 min, 10pct 6-7 min) and were fetched to the gitignored local `output/cluster/`.
+    - Events are XML with zstd (`events.<rank>.xml.zst`), not protobuf: `berlin_iterations_v7.rs` sets
+      `compression_type = Zst` after reading the config, so `--set output.compression_type` has no effect. The XML
+      writer formats every event with `format!` and writes it through a `ZstdEncoder` (level 0 = zstd default) per
+      partition, synchronously in the step. 10pct: 1.2 GB of events per iteration in `ITERS/`, and again in
+      `output_events/`.
+    - Loop (`simulation::run` of rank 0, two repetitions): 1pct off 3.9-4.0 s (RTR 32-33k), on 9.0-9.6 s (13.5-14.4k),
+      +5.3 s (+133 %); 10pct off 12.5-12.9 s (10.1-10.3k), on 33.5-34.2 s (3.8-3.9k), +21.2 s (+167 %). With
+      `/dev/shm` the same (1pct +5.6 s, 10pct +21.4 s), so the shared file system is not the cost; the writing in the
+      step is. Local (Mac, 1pct, 8 partitions, gitignored `output/events-local/`): 11.0 s without, 14.4 s with events
+      (+3.4 s), so the cost grows with the number of partitions (not explained; ideas: global sync waits for the
+      partition with the most events in every step, 128 zstd contexts compete for the caches).
+    - Not related to events: `run_scoring_phase` of iteration 0 takes 104-114 s at 10pct (1pct 10-11 s).
+  - **Phase 2, partitioning:** rust and DSim on the same networks, metis-minconn-const against
+    `bisect-x` and `bisect-alternating` (`input/partitioning/bisect-*.yml`, vertex weight InLinkCount), global sync
+    on/off with pt teleported (with transit vehicles global sync is required), pct 0/1/3/10. Networks for the 13
+    partition counts made locally on 2026-12-14 (513 MB), committed with the user's go to shared-svn (r40562) and
+    updated on the cluster (`svn update` of `berlin-v7.1/network`).
+    Main-mode neighbors mean/max at 192: metis-minconn-const 5.4/9 (8k cut links), bisect-x 10.4/18 (72k),
+    bisect-alternating 5.4/10 (18k); all three balance the links within 1.07.
+  - **Phase 3:** engines rust/DSim/QSim (scaling, decomposition no pt / pt teleported / transit vehicles, scoring,
+    events). **Phase 4:** runs with routers, first the stub with L × g.
+  - Decided: no reference without early requests; Δ stays at 60 (no Δ = 30); router threads 1 = 1 node x 1, 24 =
+    1 x 24, 192 = 8 x 24, 288 = 12 x 24; 192 threads on one node later (noted in the outlook of the paper).
+- `cpu-genoa:test` (checked 2026-12-14): 10 nodes (genoa1001-1010), at most 8 nodes and 1 h per job, QoS
+  `testpartqos` with at most 1 running job per user. `normal` (cpu-genoa) allows 32 running and 500 submitted jobs per
+  user.
 - `~/scratch/rust-pt-routing` holds the older async-routing project. Its results are in
   `runs-svn/matsim-rust/async-routing-2026`.
 - Tools on the cluster: `uv` and `python3` (`~/scratch/miniforge3/bin`), `svn`, `rsync` 3.2.7, Slurm. Locally, `rsync`

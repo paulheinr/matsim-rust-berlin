@@ -1282,8 +1282,19 @@ Auf Lise (`mobsim-e`, 128 Partitionen, acht Router, Median von zwei Wiederholung
 
 - Die Anfragen mit Slack 0 kosten bei g = 120 noch 0,5–0,8 s statt 13–14 s. Die übrige Wartezeit (8,6 s) kommt von
   normalen Anfragen, von denen 2,2 % zu spät kommen. Ihr Budget in Wandzeit ist (D − kΔ)/RTR mit D − kΔ zwischen g
-  und g + Δ. Bei RTR 5.000 sind das etwa 30 ms, gegen Routing p95 27 ms und Delta-Verzug p95 31 ms. Bei g = 120
-  bremst sich die schnellere Schleife so selbst. Bei g = 600 kommen nur 0,4–0,6 % zu spät, bei g = 0 8 %.
+  und g + Δ. Bei RTR 5.000 sind das etwa 30 ms, gegen Routing p95 27 ms. Bei g = 120 bremst sich die schnellere
+  Schleife so selbst. Bei g = 600 kommen nur 0,4–0,6 % zu spät, bei g = 0 8 %.
+- Zu spät kommen diese Anfragen vor allem durch das Routing, nicht durch die Deltas (nachgerechnet am 2026-12-14).
+  - **Routing:** Bei g = 120 brauchen die verspäteten Anfragen im Median 32–33 ms fürs Routing (alle Anfragen 2,3 ms).
+    Auf ihre Version warten sie nach der Snapshot-Grenze im Median 4 ms.
+  - **Ohne Routingzeit:** Die verspätete Zeit fiele von 9,2–9,3 auf 0,6–0,7 s, bei g = 600 von 1,8–2,7 auf 0,6 s.
+  - **Mit sofortigem Delta:** Sie fiele auf 5,4–5,5 s, bei g = 600 auf 1,0–1,6 s.
+  - **Annahme:** Beide Rechnungen sind erster Ordnung: Die Geschwindigkeit der Schleife bleibt gleich.
+  - **Ursache der langsamen Anfragen:** Langsam sind bestimmte Anfragen selbst. Dieselbe Anfrage braucht in beiden
+    Wiederholungen fast gleich lange (Spearman 0,95), und keine des langsamsten Prozents der einen Wiederholung ist in
+    der anderen unter 5 ms.
+  - **Delta-Verzug:** Der p95 von 31 ms über alle Deltas stammt aus den Sim-Stunden 0–3, in denen die Schätzung der
+    Wandzeit mangels Anfragen unbrauchbar ist. Ab Stunde 5 liegt er bei 4–17 ms.
 - Gegenüber mobsim-d (h = 600, Toleranz nur nach oben) ändert sich die Schleife bei g = 120 und g = 0 kaum
   (24,2 → 25,3 s, 59,4 → 59,3 s); g = 600 wird schneller (16,2 → 12,8 s, dort e5 statt e60). Gegenüber der synchronen
   Kopplung ist das bei g = 120 der Faktor 12,0, ohne Versionen 17,0 (HEART-Paper 19,5).
