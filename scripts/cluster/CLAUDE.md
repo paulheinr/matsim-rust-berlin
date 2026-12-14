@@ -742,6 +742,21 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
     - Local check (Mac, 1pct, bisect-x, 8 partitions, pt teleported, global sync off, 3 iterations): loop 2.13-2.16 s
       per iteration, replanning 0 s, plans of iterations 0 and 2 identical apart from the scores; 0pct with the empty
       plans file works.
+    - Checks submitted on 2026-12-14 with the user's go (cluster repo at f3c40b2, binary `7108a8da3ec6`, jar
+      c23368b): partitioning-check jobs 9763389-9763398, dsim-partitioning-check 9763399-9763402, output in
+      `output/experiments/submit-{,dsim-}partitioning-check.log`.
+      - rust: all 10 exit 0 (0.75-2 min). `output_config.yml` has global_sync, `transit.simulation` and the network
+        as in the grid, `fraction_of_iterations_to_disable_innovation: 0.0`; replanning 0.03-0.12 s, plans of
+        iterations 0 and 2 identical apart from the scores. Loop (it0/it1/it2) at 1pct, 16 partitions: teleported
+        without global sync 2.0-3.1 s, with 2.1-3.6 s, schedule 6.1-8.9 s; 0pct 0.52 s.
+      - DSim: 0pct exit 0, the three 1pct runs failed at 10,063 s with "No route builder registered for mode pt":
+        `BackpackScoringModule` (matsim-libs `dsim/scoring`) binds a route provider for the transit modes only if
+        `useTransit` is true and excludes them from the generic (teleported) providers. `--config:` cannot create the
+        missing parameter sets. DSim teleports with the expected travel time of the leg, as rust's `Teleported`.
+    - Inodes before phase 2 (2026-12-14, with the user's approval; before 192.8k of 250k): deleted the per-rank logs
+      `log_process_<rank>.txt` (except `controller` and `0`) of all 19 finished experiments in `output/experiments`
+      (23,730 files; scaling-v6 5,222, scaling-v6-gsync 2,984, mobsim-e 2,286, ...). Phase 2 adds about 35k of them
+      (rust alone); delete them after the fetch.
   - **Phase 3:** engines rust/DSim/QSim (scaling, decomposition no pt / pt teleported / transit vehicles, scoring,
     events). **Phase 4:** runs with routers, first the stub with L × g.
   - Decided: no reference without early requests; Δ stays at 60 (no Δ = 30); router threads 1 = 1 node x 1, 24 =

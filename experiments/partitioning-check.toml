@@ -2,8 +2,8 @@
 #
 #   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-pt.toml submit experiments/partitioning-check.toml --dry-run
 #
-# Counterpart: dsim-partitioning-check.toml (same run ids for pt teleported), compared with
-#   uv run --group analysis python -m validation --experiment partitioning-check
+# Counterpart: dsim-partitioning-check-v2.toml (same run ids for pt teleported), compared with
+#   uv run --group analysis python -m validation --experiment partitioning-check --reference dsim-partitioning-check-v2
 
 comment = """
 Check of the setup of partitioning (phase 2: partitioning method x global sync) before the full grid. rust on the pt

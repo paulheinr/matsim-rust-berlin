@@ -6,6 +6,7 @@
 | `berlin-v7.1.<pct>pct.{pt,nopt}.config.yml` | rust | validation rust vs. DSim, later the new benchmark |
 | `berlin-v7.1.1pct.pt.trace.config.yml` | rust | as the pt config, with TRACE profiling (mobsim-b-trace) |
 | `berlin-v7.1-<pct>pct.{pt,nopt}.dsim.config.xml` | DSim, QSim | the same (QSim with `controller.mobsim=qsim`) |
+| `berlin-v7.1-<pct>pct.pt-teleported.dsim.config.xml` | DSim | pt teleported (phase 2, `dsim-partitioning`), see below |
 | `berlin-v7.1-0pct.plans.xml`, `berlin-v7.1.0pct.config.yml` | both | 0pct runs (empty population) |
 
 The `pt` and `nopt` configs of rust and DSim read the same files (see `readme.txt` in
@@ -19,6 +20,14 @@ The `pt` and `nopt` configs of rust and DSim read the same files (see `readme.tx
 - `nopt`: `shared-svn/.../<pct>pct/berlin-v7.1-<pct>pct.plans-nopt.xml.gz` (persons whose selected plan uses pt removed),
   no transit,
 - scoring parameters `shared-svn/.../<pct>pct/berlin-v7.1-<pct>pct.scoring.xml`.
+
+`pt-teleported` (DSim, since 2026-12-14): the `pt` config without transit (`useTransit=false`, no schedule, no transit
+vehicles), so the pt legs keep the routes of the calibrated plans and are teleported with their travel time, as rust with
+`--set transit.simulation=Teleported` on the `pt` config. `--config:transit.useTransit=false` alone does not work: DSim's
+backpack scoring (`BackpackScoringModule`) binds a route provider for the transit modes only with transit and leaves
+them out of the teleported modes, so DSim fails at the first pt departure ("No route builder registered for mode pt").
+So pt is no transit mode here (`transitModes` is a mode that does not occur) but a teleported mode; its speed is not
+used, since the runs do not reroute.
 
 Both keep only the selected plan of each person (in the code of `berlin_iterations_v7` and `OpenBerlinDSimBenchmark`).
 Both: main modes car, freight and truck (bike and ride are teleported along their network routes), walk 1.23 m/s with a

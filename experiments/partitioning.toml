@@ -2,7 +2,8 @@
 #
 #   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-pt.toml submit experiments/partitioning.toml --dry-run
 #
-# DSim on the same networks: dsim-partitioning.toml. Setup checked by partitioning-check.toml.
+# DSim on the same networks: dsim-partitioning.toml. Setup checked by partitioning-check.toml (and
+# dsim-partitioning-check-v2.toml for DSim).
 
 comment = """
 Phase 2: which partitioning method and how many partitions the later runs (engines, routers) use. rust on the pt
