@@ -1,0 +1,8 @@
+# Recursive coordinate bisection with alternating axes (matsim-rust d3cb62dd): the first level cuts at the weighted
+# median of x, the next at the median of y, and so on, so the partitions are compact blocks. Vertex weight InLinkCount,
+# as in metis-minconn-const, so both balance the number of links. Compared with METIS in phase 2 of the final
+# experiments (2026-12-14). The file stem ("bisect-alternating") is the method label in network file names and
+# experiment definitions.
+!Bisect
+axis: Alternating
+vertex_weight: InLinkCount
