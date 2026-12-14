@@ -1,0 +1,34 @@
+# Run with: uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-mobsim.toml submit experiments/events-format.toml
+
+comment = """
+Why does writing events cost so much at 128 partitions? In events-check, events made the loop 2.3 times (1pct) and
+2.7 times (10pct) as long, on Lustre as on /dev/shm, so the shared file system is not the cost. The events were XML
+with zstd, not protobuf as the comment of events-check says: berlin_iterations_v7 forced compression_type = Zst. Since
+then --set output.compression_type overrides that default (for all output files, also plans and network), so this
+experiment compares the formats with events on: zst (XML with zstd, as in events-check, the control for this binary),
+proto (ProtoEventsWriter) and xml (XML without compression, through a BufWriter). Events off is in events-check.
+Setup as in events-check: pt config (transit vehicles, global sync), queue/FIFO, 128 partitions on
+metis-minconn-const, scoring on, one iteration, 1pct and 10pct, two repetitions.
+"""
+
+iterations = 1
+repetitions = 2
+
+[time_limit]
+"1" = "00:15:00"
+"10" = "00:30:00"
+
+[variants]
+zst = ["--set", "output.compression_type=zst"]
+proto = ["--set", "output.compression_type=proto"]
+xml = ["--set", "output.compression_type=none"]
+
+[[grid]]
+pct = [1, 10]
+parts = [128]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [true]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = ["zst", "proto", "xml"]

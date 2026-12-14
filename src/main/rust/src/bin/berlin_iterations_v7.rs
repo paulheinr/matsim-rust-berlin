@@ -96,10 +96,15 @@ fn main() {
 
     info!("Starting Berlin example with args: {:?}", delegate);
     let last_iteration_set = delegate.overrides.iter().any(|(key, _)| key == "controller.last_iteration");
+    let compression_type_set = delegate.overrides.iter().any(|(key, _)| key == "output.compression_type");
 
     // load config
     let mut config = Config::from_args(delegate);
-    config.output_mut().compression_type = CompressionType::Zst;
+    // output files (events, plans, network, ...) as xml.zst by default, another format with
+    // --set output.compression_type=<proto|none|gz|zst>
+    if !compression_type_set {
+        config.output_mut().compression_type = CompressionType::Zst;
+    }
     // set directly instead of the partitioning.num_parts override, which appends "-<num_parts>" to the output dir
     config.partitioning_mut().num_parts = args.num_parts as u32;
     // one iteration by default, more with --set controller.last_iteration=<n> (inclusive)
