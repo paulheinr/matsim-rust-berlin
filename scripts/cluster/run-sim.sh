@@ -30,6 +30,10 @@
 #
 # At the end, result.json is written into the run directory (also on failure, scancel and time limit). With TRIPS_JAR it
 # also has sim_end and sim_elapsed_s, the end and elapsed time of the simulation alone.
+#
+# rust: with NODE_LOCAL_OUTPUT=1, the simulation writes its output (events, logs, instrument files) to /dev/shm of the
+# node, and the output is moved to <run_dir>/output afterwards (also on failure). So the shared file system is not part
+# of the measured time.
 
 set -euo pipefail
 
@@ -61,7 +65,21 @@ write_result() {
         echo "}"
     } > "$RUN_DIR/result.json"
 }
-trap 'write_result $?' EXIT
+SIM_OUTPUT=$RUN_DIR/output
+if [[ ${ENGINE:-rust} == rust && ${NODE_LOCAL_OUTPUT:-0} == 1 ]]; then
+    SIM_OUTPUT=/dev/shm/${SLURM_JOB_ID:-$$}/output
+fi
+
+# Moves the output from /dev/shm to the run directory (NODE_LOCAL_OUTPUT=1), once.
+move_output() {
+    if [[ $SIM_OUTPUT != "$RUN_DIR/output" && -d $SIM_OUTPUT ]]; then
+        mkdir -p "$RUN_DIR/output"
+        cp -a "$SIM_OUTPUT/." "$RUN_DIR/output/"
+        rm -rf "$(dirname "$SIM_OUTPUT")"
+    fi
+}
+
+trap 'code=$?; move_output; write_result $code' EXIT
 # Slurm sends SIGTERM on scancel and when the time limit is reached. Exiting triggers the EXIT trap.
 trap 'exit 143' TERM
 trap 'exit 130' INT
@@ -118,7 +136,7 @@ if [[ ${ENGINE:-rust} == dsim || ${ENGINE:-rust} == qsim ]]; then
 else
     # Rust config
     CMD=("$BIN" --config "$CONFIG" "$NUM_PARTS"
-        --set "output.output_dir=$RUN_DIR/output"
+        --set "output.output_dir=$SIM_OUTPUT"
         --set "scoring.mode=$SCORING_MODE"
         --set "output.write_events=$WRITE_EVENTS"
         --set "controller.write_events_interval=1")
@@ -155,6 +173,7 @@ echo "Run directory: $RUN_DIR"
 echo "Command: ${CMD[*]}"
 
 run "${CMD[@]}"
+move_output
 
 if [[ ${ENGINE:-rust} == rust && -n ${TRIPS_JAR:-} ]]; then
     SIM_END=$(timestamp)
