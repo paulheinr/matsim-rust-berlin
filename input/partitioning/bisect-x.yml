@@ -1,8 +1,9 @@
 # Recursive coordinate bisection along x (matsim-rust d3cb62dd): every level cuts the nodes at the weighted median of
-# their x coordinate, so the partitions are stripes side by side and each has at most two neighbors. Vertex weight
-# InLinkCount, as in metis-minconn-const, so both balance the number of links. Compared with METIS in phase 2 of the
-# final experiments (2026-12-14). The file stem ("bisect-x") is the method label in network file names and experiment
-# definitions.
+# their x coordinate, so the partitions are stripes side by side. With many partitions the stripes are narrow and long
+# links span several of them: main-mode neighbors mean/max 2.9/5 at 16, 8.7/14 at 128 and 10.4/18 at 192 partitions,
+# and 72k cut links at 192 (metis-minconn-const 5.4/9 and 8k). Vertex weight InLinkCount, as in metis-minconn-const,
+# so both balance the number of links. Compared with METIS in phase 2 of the final experiments (2026-12-14). The file
+# stem ("bisect-x") is the method label in network file names and experiment definitions.
 !Bisect
 axis: X
 vertex_weight: InLinkCount
