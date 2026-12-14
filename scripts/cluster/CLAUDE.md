@@ -695,6 +695,26 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
       (+3.4 s), so the cost grows with the number of partitions (not explained; ideas: global sync waits for the
       partition with the most events in every step, 128 zstd contexts compete for the caches).
     - Not related to events: `run_scoring_phase` of iteration 0 takes 104-114 s at 10pct (1pct 10-11 s).
+    - `events-format` (2026-12-14, the user asked for it): since 49be0d8, `--set output.compression_type=<proto|none|
+      gz|zst>` overrides the default zst of `berlin_iterations_v7` (for all output files). zst (control), proto and
+      xml (none), events on, 1pct and 10pct, 128 partitions, two repetitions; binary `7108a8da3ec6`, cluster repo at
+      19d46f0. 12 jobs 9763248-9763259, output in `output/experiments/submit-events-format.log`. Local (Mac, 1pct, 8
+      partitions, one run each): loop off 11.0 s, zst 14.4 s (158 MB), proto 13.7 s (1.36 GB), xml 12.8 s (1.58 GB).
+      proto and xml write about 30 GB per 10pct run (`ITERS/` and `output_events/`). All 12 completed (exit 0, 1pct about
+      1 min, 10pct 4-7 min) and were fetched to the gitignored local `output/cluster/`; 182 GB on the cluster.
+      Loop (two repetitions, mean) and cost against events off of events-check:
+      - 1pct: off 3.98 s (RTR 32.6k); zst 11.04/11.34 s, +7.2 s (11.6k); proto 5.97/6.39 s, +2.2 s (21.0k); xml
+        5.24/8.25 s, +2.8 s (19.2k).
+      - 10pct: off 12.69 s (10.2k); zst 37.36/35.81 s, +23.9 s (3.5k); proto 20.51/18.78 s, +7.0 s (6.6k); xml
+        19.21/18.68 s, +6.3 s (6.8k).
+      - So zstd compression in the step is about two thirds of the cost of events at 128 partitions; proto and plain
+        XML cost about the same. zst here was 10-20 % slower than in events-check (9.3 and 33.9 s; other nodes, same
+        code path).
+      - `ITERS/` and `output_events/` of all 12 runs deleted on Lise with the user's approval (2026-12-14); 36G left.
+    - Decided (2026-12-14): the final experiments write no events by default; where events are measured, as
+      uncompressed protobuf (`--set output.compression_type=proto`, about 14 GB per iteration at 10pct). The cost of
+      events is a limitation in the paper. matsim-rust has no compressed protobuf events (`.binpb` only); zstd could
+      compress in its own worker threads (`zstd` feature `zstdmt`, `Encoder::multithread`), not tried.
   - **Phase 2, partitioning:** rust and DSim on the same networks, metis-minconn-const against
     `bisect-x` and `bisect-alternating` (`input/partitioning/bisect-*.yml`, vertex weight InLinkCount), global sync
     on/off with pt teleported (with transit vehicles global sync is required), pct 0/1/3/10. Networks for the 13
@@ -702,6 +722,26 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
     updated on the cluster (`svn update` of `berlin-v7.1/network`).
     Main-mode neighbors mean/max at 192: metis-minconn-const 5.4/9 (8k cut links), bisect-x 10.4/18 (72k),
     bisect-alternating 5.4/10 (18k); all three balance the links within 1.07.
+    - Prepared on 2026-12-14 (not submitted yet): settings `cluster-pt.toml` / `cluster-pt-dsim.toml` (pt configs
+      with a 0pct block, fetch to runs-svn; the user did not want "final" in names, runs may be repeated later),
+      experiments `partitioning.toml` (rust, 484 runs, sum of limits 147 node-h) and `dsim-partitioning.toml` (176
+      runs, 70 node-h), estimated about 40 node-h in all, and the checks `{,dsim-}partitioning-check.toml` (10 + 4
+      runs, rust with `TRIPS_JAR` to compare pt teleported with DSim by `python -m validation`).
+    - Decided with the user: 3 iterations without replanning (rust `--set
+      replanning.fraction_of_iterations_to_disable_innovation=0`, DSim
+      `--config:replanning.fractionOfIterationsToDisableInnovation=0`), RTR = median of iterations 1-2, because
+      iteration 0 is 10-30 % slower at many partitions (scaling-v6, 1pct, 128: rust 72.6k instead of 86.0k, DSim
+      11.4k instead of 12.4k); partitions 1, 4, 16, 32, 64, 96, 128, 192 (1 only on metis-minconn-const); two
+      repetitions; queue/FIFO, scoring on, events off.
+    - pt teleported: rust `--set transit.simulation=Teleported`, DSim `--config:transit.useTransit=false` (variant
+      `teleported`); pt with transit vehicles is rust only here (variant `schedule`, global sync on), DSim simulates
+      them on the network, which follows in phase 3.
+    - `cluster.py` (since then): the grid key `global_sync` is None when not set (the config's value applies, as
+      before) and passed to rust explicitly when set, also `false` (the pt configs have `global_sync: true`). Run ids
+      and `params.json` as before.
+    - Local check (Mac, 1pct, bisect-x, 8 partitions, pt teleported, global sync off, 3 iterations): loop 2.13-2.16 s
+      per iteration, replanning 0 s, plans of iterations 0 and 2 identical apart from the scores; 0pct with the empty
+      plans file works.
   - **Phase 3:** engines rust/DSim/QSim (scaling, decomposition no pt / pt teleported / transit vehicles, scoring,
     events). **Phase 4:** runs with routers, first the stub with L × g.
   - Decided: no reference without early requests; Δ stays at 60 (no Δ = 30); router threads 1 = 1 node x 1, 24 =

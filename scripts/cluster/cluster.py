@@ -35,8 +35,9 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 REPO = SCRIPT_DIR.parents[1]
 GRID_KEYS = ("pct", "parts", "method", "scoring", "events", "global_sync", "traffic", "link", "seed", "variant")
 # Grid keys that a [[grid]] block may leave out, with their value then. Runs with the default have the same run id as
-# before the key was added.
-GRID_DEFAULTS = {"global_sync": [False], "traffic": [None], "link": [None], "seed": [None], "variant": [None]}
+# before the key was added. global_sync None passes nothing (the value of the config applies), true and false are
+# passed to rust explicitly; in run ids and params.json, None counts as false, as before.
+GRID_DEFAULTS = {"global_sync": [None], "traffic": [None], "link": [None], "seed": [None], "variant": [None]}
 # Grid keys whose default None passes nothing, so the value of the config applies. Only runs that set them have them
 # in params.json, and runs.csv only has their columns if a run sets them.
 OPTIONAL_KEYS = ("traffic", "link", "seed", "variant")
@@ -74,7 +75,7 @@ class Run:
     method: str
     scoring: bool
     events: bool
-    global_sync: bool
+    global_sync: bool | None    # None: as in the config
     rep: int
     traffic: str | None = None    # traffic dynamics, key of TRAFFIC_DYNAMICS
     link: str | None = None       # link dynamics, key of LINK_DYNAMICS
@@ -84,7 +85,7 @@ class Run:
     @property
     def run_id(self) -> str:
         optional = "".join([
-            "_gsync-on" if self.global_sync else "",
+            "_gsync-on" if self.global_sync is True else "",
             f"_traffic-{TRAFFIC_DYNAMICS[self.traffic]}" if self.traffic is not None else "",
             f"_link-{LINK_DYNAMICS[self.link]}" if self.link is not None else "",
             f"_seed-{self.seed}" if self.seed is not None else "",
@@ -94,11 +95,11 @@ class Run:
                 f"_score-{on_off(self.scoring)}_events-{on_off(self.events)}{optional}_r{self.rep}")
 
     def params(self) -> dict:
-        values = {key: getattr(self, key) for key in GRID_KEYS}
+        values = {key: getattr(self, key) for key in GRID_KEYS} | {"global_sync": bool(self.global_sync)}
         return {k: v for k, v in values.items() if not (k in OPTIONAL_KEYS and v is None)} | {"rep": self.rep}
 
     def sort_key(self) -> tuple:
-        return (self.pct, self.method, self.parts, not self.scoring, self.events, self.global_sync,
+        return (self.pct, self.method, self.parts, not self.scoring, self.events, bool(self.global_sync),
                 self.traffic or "", self.link or "", -1 if self.seed is None else self.seed, self.variant or "",
                 self.rep)
 
@@ -213,7 +214,7 @@ def expand_runs(exp: dict) -> list[Run]:
             options = {key: grid_option(key, v[key], i, variant_names) for key in OPTIONAL_KEYS}
             for rep in range(1, repetitions + 1):
                 run = Run(int(v["pct"]), int(v["parts"]), str(v["method"]), bool(v["scoring"]), bool(v["events"]),
-                          bool(v["global_sync"]), rep, **options)
+                          None if v["global_sync"] is None else bool(v["global_sync"]), rep, **options)
                 runs[run.run_id] = run
     return sorted(runs.values(), key=Run.sort_key)
 
@@ -301,6 +302,8 @@ def apply_filters(runs: list[Run], filters: list[str]) -> list[Run]:
 def filter_names(run: Run, key: str) -> set[str]:
     """The value of a run for --only, for traffic and link also the short form of the run id."""
     value = getattr(run, key)
+    if key == "global_sync":
+        value = bool(value)
     names = {normalize(value)}
     if key in SHORT_NAMES and value is not None:
         names.add(SHORT_NAMES[key][value])
@@ -489,7 +492,7 @@ def submit(args):
     problems += [f"{key} {path} does not exist" for key, path in sorted(
         {(k, v) for pct in {r.pct for r in runs} for k, v in settings.extra_env(pct).items()
          if isinstance(v, Path) and not v.exists()})]
-    if settings.run_env.get("ENGINE") in ("dsim", "qsim") and any(r.global_sync for r in runs):
+    if settings.run_env.get("ENGINE") in ("dsim", "qsim") and any(r.global_sync is True for r in runs):
         problems.append("global_sync = true is only supported by rust")
     if problems:
         print(f"{len(problems)} problem(s):", *problems, sep="\n  ", file=sys.stderr)
@@ -571,8 +574,12 @@ def run_env(settings: Settings, run: Run, binary: Snapshot, env_snapshots: dict[
     if iters is not None:
         env["LAST_ITERATION"] = iters - 1
     lines = [f"{k}={shlex.quote(str(v))}\n" for k, v in env.items()]
-    # global_sync: barrier of all partitions in every time step, the configs have global_sync: false
-    extra = (["--set", "computational_setup.global_sync=true"] if run.global_sync else []) + args_extra
+    # global_sync: barrier of all partitions in every time step. rust only (DSim and QSim reject true); None keeps the
+    # value of the config (the pt configs have true, the older scaling configs false).
+    rust = settings.run_env.get("ENGINE", "rust") == "rust"
+    sync = (["--set", f"computational_setup.global_sync={str(run.global_sync).lower()}"]
+            if rust and run.global_sync is not None else [])
+    extra = sync + args_extra
     if extra:
         lines.append(f"EXTRA_ARGS=({' '.join(shlex.quote(a) for a in extra)})\n")
     return "".join(lines), env
