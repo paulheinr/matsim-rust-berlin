@@ -206,6 +206,8 @@ public final class RoutingServer implements MATSimAppCommand {
     static Services createServices(Config config, Runnable onShutdown, RequestLog requestLog, TimetableLog timetableLog) {
         Scenario scenario = ScenarioUtils.loadScenario(config);
         Injector injector = createInjector(scenario);
+
+        // This object is shared by the routing service and the timetable update service. 
         TimetableVersions versions = null;
         if (ConfigUtils.addOrGetModule(config, SwissRailRaptorConfigGroup.class).isUseTimetableUpdates()) {
             versions = new TimetableVersions(injector.getInstance(SwissRailRaptor.class).getUnderlyingData(), timetableLog);
