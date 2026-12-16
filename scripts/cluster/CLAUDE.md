@@ -748,11 +748,93 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
       - rust: all 10 exit 0 (0.75-2 min). `output_config.yml` has global_sync, `transit.simulation` and the network
         as in the grid, `fraction_of_iterations_to_disable_innovation: 0.0`; replanning 0.03-0.12 s, plans of
         iterations 0 and 2 identical apart from the scores. Loop (it0/it1/it2) at 1pct, 16 partitions: teleported
-        without global sync 2.0-3.1 s, with 2.1-3.6 s, schedule 6.1-8.9 s; 0pct 0.52 s.
+        without global sync 2.0-3.1 s, with 2.1-3.6 s, schedule 6.1-8.9 s; 0pct 0.52 s. The trips (183,168, trip id,
+        departure, travel time, mode, distance) of the six runs with pt teleported are identical: neither the method
+        nor global sync changes the results of rust. Trips of these six runs fetched to the gitignored local
+        `output/cluster/partitioning-check` (rsync `--files-from`, 140 MB).
       - DSim: 0pct exit 0, the three 1pct runs failed at 10,063 s with "No route builder registered for mode pt":
         `BackpackScoringModule` (matsim-libs `dsim/scoring`) binds a route provider for the transit modes only if
         `useTransit` is true and excludes them from the generic (teleported) providers. `--config:` cannot create the
         missing parameter sets. DSim teleports with the expected travel time of the leg, as rust's `Teleported`.
+      - Decided with the user: configs `input/v7.1/berlin-v7.1-<pct>pct.pt-teleported.dsim.config.xml` (no transit,
+        pt a teleported mode and no transit mode, see `input/v7.1/README.md`); `dsim-partitioning` uses them. Second
+        check `dsim-partitioning-check-v2` (cluster repo at d18a8d9), jobs 9764069-9764072, submitted after rust phase 2,
+        so it waits behind it.
+      - `dsim-partitioning-check-v2`: all 4 exit 0 (1.6-2.2 min). The output config has `useTransit` false,
+        `transitModes` unused_transit_mode and the network of the grid. Trips of the 1pct runs fetched (with
+        `ITERS/it.*/*.trips.csv.zst` of the metis run) to the gitignored local `output/cluster/dsim-partitioning-check-v2`.
+        - DSim gives identical trips on all three networks.
+        - rust (metis, without global sync) against DSim, all 1pct runs, 183,166 common trips, same main modes and
+          distances: pt +3/+5/+7/... s per trip (min 3, max 13; the known offsets, as walk +1, bike and ride +3). Car
+          -2.5 % (median -16 s), truck -2.1 %, freight -2.8 %, as in the validation. So DSim teleports pt with the
+          travel time of the route, like rust. 2 trips are only in rust: DSim's iteration 2 lacks one trip that its
+          iterations 0 and 1 have.
+        - DSim without replanning: plans, modes and distances of iterations 0-2 are the same, but car travel times and
+          departures differ between iterations (37.8k trips, -40 h of car time from it0 to it1). Most likely the random
+          seed per iteration (MATSim resets it each iteration). rust gives the same plans in all iterations.
+        - DSim RTR at 1pct, 16 partitions: 11.9-13.1k per iteration (rust teleported about 50k).
+    - rust phase 2 `partitioning` submitted on 2026-12-14 with the user's go (before the DSim check, the user wanted
+      it): 484 runs, jobs 9763585-9764068, output in `output/experiments/submit-partitioning.log`. Lise allows 500
+      submitted jobs per user, so `dsim-partitioning` (176) can only be submitted once at most 324 jobs are queued.
+      - All 484 completed (exit 0) by 2026-12-15 in 33.4 node hours (sum of the limits 146.7). Tightest limit: 1pct,
+        1 partition, schedule 977 s of 20 min. 642 GB and 45.8k files on the cluster, 34,650 of them per-rank logs.
+      - Fetched on 2026-12-15 to runs-svn `partitioning` (88 MB, 6,783 files), committed with dsim-partitioning in r7060 (2026-12-16).
+      - Cleanup on Lise on 2026-12-15, with the user's approval: deleted `ITERS/`, `output_plans.xml.zst` (the pt
+        configs write zst XML, not `.binpb`; `output_experienced_plans.xml.zst` kept) and the per-rank logs except
+        `controller` and `0` of all 484 runs. Now 115 GB and 8.7k files (before 642 GB and 45.8k).
+    - DSim phase 2 `dsim-partitioning` submitted on 2026-12-15 with the user's go (cluster repo at d18a8d9, jar
+      c23368b, configs pt-teleported): 176 runs, jobs 9765937-9766112, sum of the limits 70.3 node hours, output in
+      `output/experiments/submit-dsim-partitioning.log`.
+      - All 176 completed (exit 0) on 2026-12-15 (10:10-17:13) in 13.7 node hours. Fetched to runs-svn
+        `dsim-partitioning` (60 MB, 4,011 files). Without the trips (5.6 GB): `extra_files`
+        was removed from `cluster-pt-dsim.toml`, as rust fetches none; the trips stay on the cluster.
+      - Disturbed: the last 9 runs to start (16:15-16:59), all 10pct on metis-minconn-const with 32-192 partitions
+        (except 32 r1), took 1.3-2.3 times as long as their peers. Everything was slower, not only the mobsim (RTR
+        2.3-3.5k with large jumps between iterations): iteration end (TravelDistanceStats, writers) 2.5 times, setup
+        too. Several nodes (genoa1063, 1117, 1166, 1176, 1217, 1243). dsim-scaling-minconn on the same networks reached
+        4.6-5.0k at 96-128, so the network is unlikely to be the cause; more likely something on the cluster in that hour
+        (not checked). Do not use them.
+      - Rerun on 2026-12-16 with the user's go: the 9 run directories moved on Lise to
+        `output/experiments/archive/dsim-partitioning-disturbed/runs/` (with their 9 manifest lines in `manifest.csv`
+        there; backups `manifest.csv.bak-20261216` and `runs.csv.bak-20261216` in `dsim-partitioning`), their lines
+        removed from the manifest and resubmitted (same jar c23368b, 30 min each): jobs 9768712-9768720, output in
+        `output/experiments/submit-dsim-partitioning-rerun.log`. All 9 completed (exit 0) in 8.2-8.7 min, like their
+        peers, on nine other nodes (genoa1016-1058). RTR from the logfiles (median of iterations 1-2, mean of both
+        repetitions): 32 partitions 3.33k, 64 4.12k, 96 4.70k, 128 5.02k, 192 4.97k (disturbed 2.4-4.8k), as
+        dsim-scaling-minconn. The user removed the 9 old copies in runs-svn (svn add only; my `rm -rf` was blocked), then
+        all 176 were fetched again (4,012 files) and committed in r7060; `iterations.load` gives the same values.
+      - RTR (median of iterations 1-2, mean of both repetitions; 10pct metis-minconn-const from 32 partitions on from
+        the reruns):
+        - P = 1: 0pct 1,007k, 1pct 7.6k, 3pct 2.1k, 10pct 0.55k; rust teleported without global sync is as fast
+          there (ratio 0.97-1.06).
+        - Maxima: 1pct 13.8-14.2k at 32 partitions (all three methods within 3 %), 3pct 9.1-9.3k at 64-96, 10pct
+          5.3k (bisect-x, 128), 5.0k (metis-minconn-const, 128) and 5.0k (bisect-alternating, 128). 0pct falls from 1 partition on (192: 13-14k).
+        - The method matters little for DSim; at 10pct bisect-x is 2-15 % ahead of bisect-alternating from 32
+          partitions on and 6-21 % ahead of metis-minconn-const at 32-128 (equal at 192). At 4 partitions, 10pct:
+          metis-minconn-const 1.22k, bisect-x 1.61k, bisect-alternating 1.97k.
+        - rust (teleported, without global sync) / DSim on the same network: up to 5.1 at 1pct, 4.5 at 3pct, 3.9 at
+          10pct; at 4 partitions 1.2-2.5. Maxima against maxima: 70.0k / 14.2k = 4.9, 41.0k / 9.3k = 4.4,
+          19.4k / 5.3k = 3.7.
+      - RTR (median of iterations 1-2, mean of both repetitions), maxima of pt teleported without / with global
+        sync:
+
+        | pct | metis-minconn-const | bisect-x | bisect-alternating |
+        |---|---|---|---|
+        | 1 | 67.3k (64) / 46.1k (96) | 70.0k (32) / 58.6k (32) | 60.6k (96) / 53.1k (32) |
+        | 3 | 41.0k (96) / 31.9k (96) | 37.6k (96) / 28.4k (96) | 40.5k (96) / 31.5k (96) |
+        | 10 | 19.4k (128) / 13.5k (96) | 16.8k (96) / 13.0k (64) | 19.2k (128) / 13.4k (96) |
+
+        - bisect-x is the fastest at 16-32 partitions and the slowest from 96 on.
+        - metis-minconn-const and bisect-alternating are mostly within 10 % of each other from 32 partitions on
+          (exception 1pct at 64: 67.3k against 54.9k).
+        - With agents, global sync costs 0-10 % up to 16 partitions and 22-62 % at 96-192.
+        - pt with schedule: maxima 1pct 43.3k (bisect-alternating, 64-96), 3pct 29.0k (bisect-alternating, 96),
+          10pct 12.9k (bisect-alternating, 96); metis-minconn-const within 4 % of them.
+        - Not explained: pt with schedule at 1 partition is very slow, 0.4k at 1pct and 3pct, 0.2k at 10pct, against
+          7.4k / 2.2k / 0.6k teleported. That is 2-3 ms more per step at every sample size, so probably a cost of the
+          transit engine per step (at 4 partitions still 2.5k against 15.4k at 1pct).
+        - Spread of the two repetitions: median 3 %, p90 13 %. The large ones are at 192 partitions and at 0pct (1pct,
+          metis, global sync, 192: 12.4k and 28.9k).
     - Inodes before phase 2 (2026-12-14, with the user's approval; before 192.8k of 250k): deleted the per-rank logs
       `log_process_<rank>.txt` (except `controller` and `0`) of all 19 finished experiments in `output/experiments`
       (23,730 files; scaling-v6 5,222, scaling-v6-gsync 2,984, mobsim-e 2,286, ...). Phase 2 adds about 35k of them
