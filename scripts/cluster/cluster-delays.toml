@@ -2,7 +2,7 @@
 # routers, each on a node of its own, as a heterogeneous job of run-routing.sh (see "Runs with external pt routers" in
 # README.md). Inputs as in cluster-validation.toml (rust configs with pt).
 #
-#   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-delays.toml submit experiments/berlin-delays.toml --dry-run
+#   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-delays.toml submit experiments/archive/berlin-delays.toml --dry-run
 #
 # Otherwise as cluster-routing.toml. Relative paths are resolved against the repository root.
 

@@ -1,10 +1,10 @@
-# Settings for the runs without routers of the mobsim investigation (experiments/mobsim-a0.toml, mobsim-a.toml): rust at
+# Settings for the runs without routers of the mobsim investigation (experiments/archive/mobsim-a0.toml, mobsim-a.toml): rust at
 # 1pct and 128 partitions, to find out why the mobsim is slower than in scaling-v6. The runs with routers use
 # cluster-delays.toml. The results stay local (output/cluster, gitignored) and are read by
-# src/main/python/scripts/mobsim_investigation.py.
+# src/main/python/scripts/archive/mobsim_investigation.py.
 #
 #   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-mobsim.toml \
-#       submit experiments/mobsim-a.toml --dry-run
+#       submit experiments/archive/mobsim-a.toml --dry-run
 #
 # Inputs as in cluster-validation.toml. Relative paths are resolved against the repository root.
 

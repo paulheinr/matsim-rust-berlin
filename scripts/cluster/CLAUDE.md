@@ -25,6 +25,14 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
 
 - Relative paths like `../../shared-svn` in `cluster.toml` / `cluster-dsim.toml` resolve to `~/scratch/...` on the
   cluster and to `~/...` locally, so the same settings work on both.
+- Cleanup of the repo on 2026-12-17 (the user asked for it; tag `archive/before-cleanup-2026-12-17` has the state
+  before): experiments only needed during development are in `experiments/archive/` (scaling to scaling-v5,
+  dsim-scaling, mobsim-*, berlin-delays*, routing-example, the partitioning checks), `commits.sh`, `hotpath.sh` and
+  `patches/` in `scripts/cluster/archive/`, the raptor benchmark in `scripts/archive/`, `mobsim_investigation.py` and
+  `raptor_benchmark.py` in `src/main/python/scripts/archive/`. Archived files are not maintained. Removed: the v6.4
+  and mock-routing code (scripts, Python, notebooks, Java analysis, `input/v6.4`), the Rust bins other than
+  `berlin_iterations_v7` and `partition_networks`, and the Java classes of the raptor benchmark. Only the toml files
+  moved; the experiments on Lise and in runs-svn keep their place and name. The cluster repo needs a `git pull`.
 - matsim-rust is a git dependency on main (GitHub), committed by the user in 9406e49 (2026-11-10) together with
   `Cargo.lock`, which pinned fceaa942 (#343: scoring parameters from a MATSim config, `qsim.link_dynamics`); since
   2026-11-12 it pins b9b7618 (#349: `ControllerBuilder::travel_time_mode`, ride and freight routed with the travel
@@ -318,7 +326,7 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
     `plots/index.html` reverted to r7038, without them. The user will run them again once all fixes are merged. The
     untracked local copies of the 5 files were removed on 2026-11-26 (the user asked for it; byte-identical to the
     cluster archive, checked by sha256).
-- `scripts/cluster/hotpath.sh [name]` (2026-10-20, written because the user finds rust at many partitions
+- `scripts/cluster/archive/hotpath.sh [name]` (2026-10-20, written because the user finds rust at many partitions
   unsatisfying): builds with `--features hotpath` into `src/main/rust/target/hotpath` (not `target/release`) and runs
   10 cases in one job on one node: 1 % and 3 % at 32/96/192 partitions with hotpath (scoring on, at 96 also off), and
   the plain binaries of scaling-v4 and scaling-v3 at 1 %, 96 partitions, scoring on. Output in
@@ -346,7 +354,7 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
   - `process_event` per event gets slower with more partitions at the same number of events (1 %: 289 ns at 32,
     413 at 96, 719 at 192 partitions).
   - The commits of #324 were compared in `pr324`, see below.
-- `scripts/cluster/commits.sh [name]` (2026-10-20): builds berlin_iterations_v7 without hotpath for several
+- `scripts/cluster/archive/commits.sh [name]` (2026-10-20): builds berlin_iterations_v7 without hotpath for several
   matsim-rust commits (`COMMITS`), from a copy of `src/main/rust` in `output/commits/<name>/build` with matsim-rust
   `{ git, rev }` and its own target dir (`src/main/rust`, its Cargo.toml/Cargo.lock and `target/release` are not
   touched), and runs `CASES` x `REPETITIONS` in one job on one node, the repetitions interleaved. Output in
@@ -401,13 +409,13 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
     known. The revert is matsim-vsp/matsim-rust#326, merged on 2026-10-20 (main e20838e) and measured in
     `scaling-v5`. Not measured here: few partitions (P=1-8), where #324 had measured a gain of the smaller backpacks
     on a laptop.
-- Raptor benchmark B6 (2026-11-24, the user asked for it, see `scripts/raptor-benchmark/`): a bundle built on the Mac
+- Raptor benchmark B6 (2026-11-24, the user asked for it, see `scripts/archive/raptor-benchmark/`): a bundle built on the Mac
   (`bundle.sh`: matsim jars of bd2ff64ce56 and ee6bd3c66a0, classes, 364 lib jars, 243M) copied with the user's
   approval to `output/benchmark/raptor/b6-lise-1/bundle` (outside `out_root`, not fetched by `fetch`) and run by
   `slurm.sh` on one exclusive Genoa node (2 h limit): job 9719053, 5 forks x 4 variants plus TimetableUpdateBenchmark.
   Fetch without the bundle with the rsync command in the header of `slurm.sh`. Completed (exit 0, 50 min on
   genoa1237) and fetched on 2026-11-24 to the gitignored local `output/benchmark/raptor/b6-lise-1` (`summary.md` by
-  `src/main/python/scripts/raptor_benchmark.py`); the bundle is still on the cluster. Follow-up `b6-lise-2` (same day,
+  `src/main/python/scripts/archive/raptor_benchmark.py`); the bundle is still on the cluster. Follow-up `b6-lise-2` (same day,
   the user asked for it, not on the Mac): bundle with the parse encodings, `TransferFilterCount` (removed afterwards
   with the user's approval; its numbers are only in the local `b6-lise-2/summary.md`) and the JFR switch of
   `run.sh`, created on the cluster as `cp -al` of the old bundle plus `rsync -rlpc` of the 5 changed files (the other
@@ -506,7 +514,7 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
 - Mobsim investigation (2026-12-04 to 2026-12-07, the user asked for it: why the mobsim with routers is slower than in
   the HEART paper). All runs: 1pct, 128 partitions (metis-minconn-const), scoring on, events off unless said, one
   iteration, binary `ac193e6ee0e5` (matsim-rust c7a5f223), pt config with global sync. Fetched to the gitignored local
-  `output/cluster/<name>`. Evaluation: `uv run --group analysis python scripts/mobsim_investigation.py <dir> ...` in
+  `output/cluster/<name>`. Evaluation: `uv run --group analysis python scripts/archive/mobsim_investigation.py <dir> ...` in
   `src/main/python` writes `investigation.md` next to the runs (loop = `simulation::run` of rank 0).
   - Settings: `cluster-mobsim.toml` (`run-sim.sh`, no routers) for A, `cluster-delays.toml` for B and C; `[run_env]` in
     an experiment overrides the settings (e.g. `ROUTER_ARGS`). The TRACE config

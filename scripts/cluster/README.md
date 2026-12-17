@@ -48,7 +48,7 @@ creates `.venv` on first use (`uv sync` does that explicitly).
   and `variant = ["base", "delays"]` in the grid. The arguments of a variant follow `extra_args` in `EXTRA_ARGS`; both
   are in `params.json` (`extra_args` as the full list of the run, `variant` as its name). Without the key the run ids
   are the same as before; with it they get `_variant-<name>` after `_seed-<n>` (before `_r<rep>`), and `--only
-  variant=<name>` works. Example: `experiments/berlin-delays.toml`.
+  variant=<name>` works. Example: `experiments/archive/berlin-delays.toml`.
 - `comment = """..."""` at the top level is a free-text description (Markdown). Every submission writes it to
   `description.md` in the experiment directory, together with the binaries and commits of `build_info.json`. `fetch`
   copies it into runs-svn. The comments of earlier submissions remain in the copies `experiment.<timestamp>.toml`.
@@ -84,7 +84,7 @@ settings `cluster-dsim.toml`. They use the same partitioned networks as rust.
 
 ```bash
 cd ../matsim-berlin && ./mvnw clean package -DskipTests && cd -
-uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-dsim.toml submit experiments/dsim-scaling.toml --dry-run
+uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-dsim.toml submit experiments/archive/dsim-scaling.toml --dry-run
 uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-dsim.toml collect dsim-scaling
 ```
 
@@ -269,7 +269,7 @@ The header of `run-sim.sh` lists all variables.
 
 ## Profiling with hotpath
 
-`scripts/cluster/hotpath.sh [name]` (on the login node, in the repository root) builds `berlin_iterations_v7` with
+`scripts/cluster/archive/hotpath.sh [name]` (on the login node, in the repository root) builds `berlin_iterations_v7` with
 `--features hotpath` into `src/main/rust/target/hotpath` (`target/release` stays as it is) and submits one job that runs
 a few cases one after the other on the same node: 1 % and 3 % at 32, 96 and 192 partitions with hotpath, and the plain
 binaries of scaling-v4 and scaling-v3 for comparison. The cases are at the top of the script; their `run.env` is

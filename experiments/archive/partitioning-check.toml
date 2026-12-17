@@ -1,0 +1,71 @@
+# Check of the setup of experiments/partitioning.toml before the full grid (2026-12-14).
+#
+#   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-pt.toml submit experiments/archive/partitioning-check.toml --dry-run
+#
+# Counterpart: dsim-partitioning-check-v2.toml (same run ids for pt teleported), compared with
+#   uv run --group analysis python -m validation --experiment partitioning-check --reference dsim-partitioning-check-v2
+
+comment = """
+Check of the setup of partitioning (phase 2: partitioning method x global sync) before the full grid. rust on the pt
+config, 1pct, 16 partitions, on metis-minconn-const, bisect-x and bisect-alternating: pt teleported
+(transit.simulation=Teleported) with global sync off and on, pt with transit vehicles (ScheduleBasedTeleportation, as
+in the config) with global sync on; plus 0pct (empty plans file) on metis-minconn-const. Three iterations without
+replanning (fraction_of_iterations_to_disable_innovation = 0, so every iteration simulates the same it0 plans),
+queue/FIFO, scoring on, events off, one repetition. With the trips writer, to compare pt teleported against
+dsim-partitioning-check: the travel times of the teleported pt legs should be the same in both engines.
+Checks: exit 0, three iterations, global_sync in output_config.yml as in the grid (since this experiment, cluster.py
+passes global_sync = false explicitly; the pt configs have true), the bisection networks are read with 16 partitions.
+"""
+
+iterations = 3
+repetitions = 1
+# no new plans: innovation is off from the first replanning on, SelectExpBeta keeps the only plan of each person
+extra_args = ["--set", "replanning.fraction_of_iterations_to_disable_innovation=0"]
+
+# trips of the last iteration, for the comparison with DSim
+[run_env]
+TRIPS_JAR = "../matsim-berlin/matsim-berlin-7.1-SNAPSHOT-*.jar"
+
+[time_limit]
+"0" = "00:10:00"
+"1" = "00:15:00"
+
+[variants]
+teleported = ["--set", "transit.simulation=Teleported"]
+schedule = []
+
+# pt teleported, global sync off and on
+[[grid]]
+pct = [1]
+parts = [16]
+method = ["metis-minconn-const", "bisect-x", "bisect-alternating"]
+scoring = [true]
+events = [false]
+global_sync = [false, true]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = ["teleported"]
+
+# pt with transit vehicles, global sync required
+[[grid]]
+pct = [1]
+parts = [16]
+method = ["metis-minconn-const", "bisect-x", "bisect-alternating"]
+scoring = [true]
+events = [false]
+global_sync = [true]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = ["schedule"]
+
+# 0pct: synchronization only
+[[grid]]
+pct = [0]
+parts = [16]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [false]
+global_sync = [false]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = ["teleported"]
