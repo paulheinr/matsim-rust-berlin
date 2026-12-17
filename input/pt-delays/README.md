@@ -14,12 +14,29 @@ punctual stops below a threshold, per line and month.
 | `punctuality.csv` | All raw values in one table, with where the delay is measured and the threshold |
 | `targets.csv` | One target per line: late share = 1 - punctuality, mean over the months of the chosen year, and the matching transit lines of the schedule |
 | `schedule-lines-without-target.csv` | Transit lines of the schedule without a target of their own |
-| `estimate.csv` | Per target: measured stops, the expected late share per delayed departure (`factor`, by the time rules of matsim-rust; `factor_paper` by the formula of the paper), p̂ (`p_raw`, `p` capped at 1) and whether p̂ > 1 |
-| `stop-delay-lines.csv` | p per transit line of the schedule (`line_id,probability`), the input of `--stop-delay-lines` |
+| `estimate.csv` | Per target: measured stops, the expected late share per delayed departure (`factor`, by the time rules of matsim-rust; `factor_paper` by the formula of the paper), the mean delay `mean_s`, p̂ (`p_raw`, `p` capped at 1) and whether p̂ > 1 |
+| `stop-delay-lines.csv` | p and μ per transit line of the schedule (`line_id,probability,mean`), the input of `--stop-delay-lines` |
 
 Written by `src/main/python/scripts/pt_punctuality.py` (`extract` from the PDFs, `targets` against the transit schedule
 of the calibrated 1pct run, `berlin-v7.1-1pct.output_transitSchedule.xml.gz`, `estimate` for p per line).
 `src/main/python/scripts/pt_delay_calibration.py evaluate` compares a simulated run with the targets.
+
+## Delay means by mode (2026-12-17)
+
+[mean-by-mode.csv](mean-by-mode.csv) gives candidate exponential means for D01 near the punctuality thresholds.
+For each mode, `n` counts all observed stops and `share_ge_t1` and `share_ge_t2` are the fractions delayed by at
+least `t1_s` and `t2_s` seconds. We round `mean_s = (t2_s - t1_s) / ln(share_ge_t1 / share_ge_t2)` to whole seconds.
+
+[mean-by-mode-tail.csv](mean-by-mode-tail.csv) fits the full tail. Of the `n` stops, `n_tail` have delays of
+at least `t1_s` (240 s, or 300 s for Regio). Let k be the mean excess above this threshold in whole-minute
+units. The geometric fit gives `mean_s = 60 / ln(1 + 1/k)`, rounded to seconds. Large delays carry more
+weight here, raising the fitted mean for all five modes. Used since 2026-12-17, see "Means per mode" below.
+
+Both tables use `berlin-realtime-transit/analysis/delay_distribution/results/summary.csv` (Aug–Dec 2026),
+with `local_s` for the two-threshold estimate and `mu_s` for the full tail.
+VBB GTFS-RT covers bus, tram and subway departures and S-Bahn arrivals at four Berlin hubs. Regional arrivals
+come from the DB archive at Hauptbahnhof tief only (Aug–Nov). The fitted mean depends on the thresholds.
+The calibration used a common mean of about 181 s until 2026-12-16.
 
 ## Sources and definitions
 
@@ -103,7 +120,7 @@ of other operators with a BVG number get no BVG target.
   with an empty cell, the line gets `--stop-delay-mean`, and a mean that is no finite number > 0 aborts the run. The
   draws stay the same, only scaled by μ_L: a larger μ_L keeps the delayed stop and only lengthens the delay. Intended
   use: μ stays 181 s, and only lines that would need p_L > 1 get p_L = 1 and a larger μ_L that reaches their target
-  (not computed yet in `pt_punctuality.py`).
+  (not computed yet in `pt_punctuality.py`). Replaced on 2026-12-17 by the means per mode, see below.
 
 - Departures without a target of their own get the Σ of their mode (other operators' buses and BVG buses without data:
   Σ Bus, trams: Σ Tram, `rail`: Σ Regio, S-Bahn of other agencies: Σ S-Bahn); ferries get no delays.
@@ -138,3 +155,41 @@ with `stop-delay-lines.csv`, `--stop-delay-mean 181.4`. Simulated / target late 
   a systematic error. An iterative calibration per line would only fit that noise, so p̂ is used as it is.
 - S-Bahn late shares at 4 and 6 min: 5.9 % and 3.1 % (ratio 1.9; data 6.24 % and 3.22 %, ratio 1.94), so μ holds.
 - Delays from non-overtaking within a route are in the simulation but not in the formula; they show no bias.
+
+## Means per mode (2026-12-17)
+
+Decided: μ per mode from the tail fit of GTFS-RT ([mean-by-mode-tail.csv](mean-by-mode-tail.csv)): bus 336 s, tram
+364 s, U-Bahn 168 s, S-Bahn 251 s, regional trains 495 s. Every line gets the mean of the mode of its target (column
+`mean` of `stop-delay-lines.csv`; ferries p = 0 and an empty mean). Written by
+
+    uv run --group analysis python src/main/python/scripts/pt_punctuality.py estimate \
+        ../../public-svn/matsim/scenarios/countries/de/berlin/berlin-v7.1/calibrated-1pct/output/berlin-v7.1-1pct.output_transitSchedule.xml.gz \
+        --mode-means input/pt-delays/mean-by-mode-tail.csv
+
+p̂ > 1 remains for two targets only: bus 147 (1.18) and RB54 (1.08). They are capped at p = 1 and stay below their
+target (they would need μ_L ≈ 455 s and 562 s). With the two-threshold means of `mean-by-mode.csv` (bus 227, tram 212,
+U-Bahn 147, S-Bahn 178, regio 334 s), 26 targets would have p̂ > 1 (bus 15, tram 6, regio 5); with 181 s for all, 84.
+Median p̂: bus 0.37, tram 0.54, regio 0.37, S-Bahn 0.30, U-Bahn 0.10. So fewer departures are delayed than with 181 s
+(34.0k instead of 55.5k of 78.1k), by more (mean drawn delay 338-342 s instead of 181 s).
+
+Check: three local 0pct runs as above (`output/pt-delay-calibration/r1-tail-seed<s>`, matsim-rust 4f18882f,
+`--stop-delay-lines input/pt-delays/stop-delay-lines.csv --stop-delay-mean 181.4 --stop-delay-seed <s>`; the mean only
+applies to the empty cells). Simulated / target late share, weighted by measured stops (seeds 1/2/3):
+
+| | targets | simulated / target | late share seed 1 |
+| --- | ---: | --- | ---: |
+| Bus | 200 | 1.04 / 1.03 / 1.02 | 12.7 % vs 12.2 % |
+| Tram | 22 | 1.05 / 1.08 / 1.09 | 14.0 % vs 13.3 % |
+| S-Bahn | 17 | 0.95 / 1.01 / 1.21 | 5.9 % vs 6.2 % |
+| U-Bahn | 9 | 0.91 / 1.12 / 1.16 | 1.6 % vs 1.7 % |
+| Regional trains | 44 | 0.93 / 1.04 / 0.92 | 14.8 % vs 15.9 % |
+
+- Regional trains now reach their target (before 7.6 % vs 15.9 %). bus 147: 26.5-31.7 % vs 30.3 %, RB54 23.8-47.6 % vs
+  35.8 % (one line, few stops).
+- The ratios of single lines scatter as before (median of three seeds 1.01, p10-p90 0.71-1.25) and do not correlate
+  between the seeds (Spearman 0.08-0.21), so the scatter is noise of the draws.
+- Tram is 5-9 % and bus 2-4 % above the target in all three seeds. A guess, not checked: the delays from
+  non-overtaking within a route, which the estimate ignores, grow with the longer delays.
+- The exponential with the tail mean is too flat near the threshold: S-Bahn late shares at 4 and 6 min have the ratio
+  1.55-1.87 (data 1.94, two-threshold GTFS-RT 1.96). With μ = 251 s, about 3.9 % of the S-Bahn arrivals would be at
+  least 6 min late instead of 3.2 %. The real distribution has a heavier tail than an exponential; a limitation of D01.

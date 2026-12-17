@@ -16,16 +16,17 @@ targets SCHEDULE
     of the chosen year) and matches the lines to the transit lines of SCHEDULE (output_transitSchedule.xml.gz) by the
     part of the line id before "---". Prints the lines that do not match in either direction.
 
-estimate SCHEDULE [--mean S] [--arrival-shift S] [--recovery]
+estimate SCHEDULE [--mean S | --mode-means CSV] [--arrival-shift S] [--recovery]
     Start values of the probability p_L that a departure of line L is delayed (model D01: one delay per delayed
     departure, at a stop H drawn uniformly from 1..n-1, exponential with mean --mean), so that the expected share of
-    late stops matches the target. It follows the time rules of matsim-rust: the arrival offsets are moved
+    late stops matches the target. With --mode-means (columns mode, mean_s, e.g. input/pt-delays/mean-by-mode-tail.csv),
+    each target takes the mean of its mode instead, and stop-delay-lines.csv gets the column `mean`. p_L is capped at 1. It follows the time rules of matsim-rust: the arrival offsets are moved
     --arrival-shift earlier (as --pt-arrival-shift of berlin_iterations_v7), the travel time between stops is kept, and
     a late vehicle halts as long as scheduled (transit.delay_recovery None, the default), or with --recovery departs at
     max(scheduled departure, arrival) (AtStops), so that its halts absorb the delay.
     Lines without a target of their own get the target of their mode (Σ of the source), ferries none. Writes
     input/pt-delays/estimate.csv (one row per target) and input/pt-delays/stop-delay-lines.csv (one row per transit
-    line of the schedule: line_id, probability; the input of --stop-delay-lines).
+    line of the schedule: line_id, probability[, mean]; the input of --stop-delay-lines).
 
 Run in the repository root, e.g.:
 
@@ -266,7 +267,8 @@ def targets(schedule: Path) -> None:
 
 # Mean of the exponential delay: from the two network-wide thresholds of the S-Bahn 2024 (Drs. 19/21315), 6.24 % of
 # the arrivals at least 4 min and 3.22 % at least 6 min late. For an exponential distribution, the ratio of the shares
-# is exp(120 s / mean). The same mean is used for all lines (decision of 2026-12-15).
+# is exp(120 s / mean). The same mean was used for all lines (decision of 2026-12-15); since 2026-12-17 the means per
+# mode of --mode-means replace it (input/pt-delays/mean-by-mode-tail.csv, from GTFS-RT).
 SBAHN_LATE_4MIN = 1 - 0.9376
 SBAHN_LATE_6MIN = 1 - 0.9678
 MEAN_S = 120 / np.log(SBAHN_LATE_4MIN / SBAHN_LATE_6MIN)
@@ -364,11 +366,17 @@ def late_share_factor(arrivals: list[float], departures: list[float], measured_a
     return with_recovery, without
 
 
-def estimate(schedule: Path, mean: float, shift: float, recovery: bool) -> None:
+def estimate(schedule: Path, mean: float, mode_means: dict[str, float] | None, shift: float, recovery: bool) -> None:
     target = pd.read_csv(OUT / "targets.csv")
     routes = schedule_routes(schedule)
-    print(f"Mean of the delays: {mean:.1f} s, arrival shift {shift:.0f} s, "
+    means = f"per mode {mode_means}" if mode_means else f"{mean:.1f} s"
+    print(f"Mean of the delays: {means}, arrival shift {shift:.0f} s, "
           f"recovery at stops: {recovery}, {len(routes)} routes")
+    if mode_means:
+        missing = set(target["mode"]) - set(mode_means)
+        if missing:
+            sys.exit(f"--mode-means has no mean for the modes {sorted(missing)}")
+    target["mean_s"] = target["mode"].map(mode_means) if mode_means else mean
 
     # which target each schedule line follows: its own, or the Σ of its mode
     own = {lid: (r.source, r.line) for r in target.dropna(subset=["schedule_line_ids"]).itertuples()
@@ -385,8 +393,8 @@ def estimate(schedule: Path, mean: float, shift: float, recovery: bool) -> None:
         if key is None or route.departures == 0:
             continue
         t = target_of.loc[key]
-        f, f0 = late_share_factor(route.arrivals, route.departures_offsets, t.measured_at, t.punctual_max_s, mean,
-                                  shift, recovery)
+        f, f0 = late_share_factor(route.arrivals, route.departures_offsets, t.measured_at, t.punctual_max_s,
+                                  t.mean_s, shift, recovery)
         measured = (len(route.arrivals) - 1) * route.departures
         rows.append(dict(source=key[0], line=key[1], line_id=route.line_id, measured=measured,
                          late=f * measured, late_paper=f0 * measured))
@@ -397,7 +405,7 @@ def estimate(schedule: Path, mean: float, shift: float, recovery: bool) -> None:
                                          late_paper=("late_paper", "sum"), schedule_lines=("line_id", "nunique"))
     g["factor"] = g.late / g.measured
     g["factor_paper"] = g.late_paper / g.measured
-    g = g.join(target_of[["mode", "late_share", "measured_at", "punctual_max_s"]])
+    g = g.join(target_of[["mode", "late_share", "measured_at", "punctual_max_s", "mean_s"]])
     g["p_raw"] = g.late_share / g.factor
     g["p_paper"] = g.late_share / g.factor_paper
     g["p"] = g.p_raw.clip(upper=1.0)
@@ -406,8 +414,12 @@ def estimate(schedule: Path, mean: float, shift: float, recovery: bool) -> None:
     g.drop(columns=["late", "late_paper"]).round(5).to_csv(OUT / "estimate.csv", index=False)
 
     p_of = g.set_index(["source", "line"]).p
+    mean_of = g.set_index(["source", "line"]).mean_s
     lines = pd.DataFrame({"line_id": sorted(line_mode.index)})
     lines["probability"] = [round(float(p_of[assignment[l]]), 5) if assignment[l] else 0.0 for l in lines.line_id]
+    if mode_means:
+        # lines without delays (ferries) leave the cell empty: berlin_iterations_v7 then takes --stop-delay-mean
+        lines["mean"] = [float(mean_of[assignment[l]]) if assignment[l] else None for l in lines.line_id]
     lines.to_csv(OUT / "stop-delay-lines.csv", index=False)
 
     print(f"{len(g)} targets -> {OUT / 'estimate.csv'}; {len(lines)} transit lines -> {OUT / 'stop-delay-lines.csv'}")
@@ -433,7 +445,10 @@ def main() -> None:
     p.add_argument("schedule", type=Path)
     p = sub.add_parser("estimate")
     p.add_argument("schedule", type=Path)
-    p.add_argument("--mean", type=float, default=MEAN_S, help=f"mean delay in s (default {MEAN_S:.1f})")
+    means = p.add_mutually_exclusive_group()
+    means.add_argument("--mean", type=float, default=MEAN_S, help=f"mean delay in s (default {MEAN_S:.1f})")
+    means.add_argument("--mode-means", type=Path,
+                       help="CSV with the columns mode and mean_s: the mean delay of each mode, instead of --mean")
     p.add_argument("--arrival-shift", type=float, default=30.0)
     p.add_argument("--recovery", action="store_true",
                    help="delays recover at the stops (transit.delay_recovery AtStops); default: no recovery (None)")
@@ -443,7 +458,10 @@ def main() -> None:
     elif args.command == "targets":
         targets(args.schedule)
     else:
-        estimate(args.schedule, args.mean, args.arrival_shift, args.recovery)
+        mode_means = None
+        if args.mode_means:
+            mode_means = {m: float(v) for m, v in pd.read_csv(args.mode_means).set_index("mode").mean_s.items()}
+        estimate(args.schedule, args.mean, mode_means, args.arrival_shift, args.recovery)
 
 
 if __name__ == "__main__":
