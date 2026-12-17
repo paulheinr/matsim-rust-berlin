@@ -855,6 +855,46 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
           - rust runs without `TRIPS_JAR` write no experienced plans (`run-sim.sh`, `run-routing.sh`).
           - matsim-rust writes them in a span of its own, `write_experienced_plans`; branch
             `ph/experienced-plans-span`, not merged yet.
+      - **Partitioning method decided (2026-12-17, with the user): metis-minconn-const for all later runs.**
+        - **Speed:** RTR of bisect-alternating / metis-minconn-const, geometric mean over 1/3/10pct and 16-192
+          partitions: rust teleported 1.005, with global sync 1.024, schedule 1.017; DSim teleported 1.009.
+          Single points differ by up to ±20 %, but only at 1pct, and the repetitions spread by 3 % (median) and
+          13 % (p90). So speed does not decide.
+        - **Why METIS:** 8k instead of 18k cut links at 192 partitions (neighbors about the same), and it is the
+          standard in the literature and the default of matsim-rust. bisect-x is the slowest from 96 partitions on.
+          DSim's own default is `dsim.partitioning = bisect` (its own bisection, not ours).
+      - **Phase comparison of rust and DSim (2026-12-17, the user asked whether it is fair):**
+        - **Mobsim:** comparable, the loop in both (the DSim log time matches 129,600 / RTR).
+        - **Scoring:** comparable work: rust scores the experienced plans in parallel, DSim collects the backpacks
+          (`exchangePlansForScoring`) and scores them in one thread. rust collects its backpacks after the loop, in
+          `other`.
+        - **Replanning: not comparable without innovation.**
+          - **What DSim does:** In every iteration, it initializes all strategies, also ReRoute with weight 0 (each
+            subpopulation has ReRoute 0.2 and SelectExpBeta 0.8). That builds a trip router per thread and then
+            starts the threads for 0 plans.
+          - **How long:** at 0 % it takes 0.01 s at 1 partition up to 1.8 s at 192. The time between the start of
+            the replanning and the first `[PlanRouter] starting` is 1.6 s of that.
+          - **Can it be subtracted?** Not reliably. The replanning at 0 % minus that at 1/3/10pct is mostly negative
+            from 16 partitions on, because the setup varies between runs by up to 0.75 s. The selection itself costs
+            at most 0.25 s, at 10pct with 1 partition.
+          - **rust:** builds its router once at the start; its replanning is the selection only (1pct 0.05-0.09 s).
+          - **Fix for new DSim runs:** five `--config:replanning.strategysettings[subpopulation=<s>].strategyName=
+            SelectExpBeta` (person, freight, goodsTraffic, commercialPersonTraffic, commercialPersonTraffic_service;
+            the selector changes the first matching set, which is ReRoute in the pt and pt-teleported configs). Tested
+            locally on 2026-12-17 (jar c23368b, 8 partitions, 2 iterations, the user asked for it): output_config
+            has only SelectExpBeta, no `[PlanRouter] starting`; 1pct trips, legs and scorestats identical to the
+            control; replanning of iteration 1 24 ms instead of 64 ms (0pct: under 1 ms). Used in
+            `dsim-partitioning-v2` and `dsim-partitioning-schedule`, and to be used in all later DSim runs.
+      - **New DSim experiments (2026-12-17, the user asked for them):**
+        - `dsim-partitioning-v2`: the metis-minconn-const runs of dsim-partitioning again (pt teleported, pct
+          0/1/3/10, partitions 1-192, two repetitions, same jar c23368b and limits) with ReRoute replaced by
+          SelectExpBeta. 64 runs, sum of the limits 27.3 node hours. **Its runs replace the metis-minconn-const runs
+          of dsim-partitioning** (the user wants the old data replaced; evaluate dsim-partitioning-v2 for METIS). The
+          bisect runs of dsim-partitioning stay, since bisect is not used later.
+        - `dsim-partitioning-schedule`: DSim with transit vehicles on the network (pt configs, `useTransit` true),
+          the counterpart of rust's variant schedule (ScheduleBasedTeleportation, a different model).
+          metis-minconn-const only, pct 1/3/10, partitions 1-192, two repetitions, ReRoute replaced by SelectExpBeta.
+          48 runs, limits of dsim-partitioning (sum 23.3 node hours).
     - Inodes before phase 2 (2026-12-14, with the user's approval; before 192.8k of 250k): deleted the per-rank logs
       `log_process_<rank>.txt` (except `controller` and `0`) of all 19 finished experiments in `output/experiments`
       (23,730 files; scaling-v6 5,222, scaling-v6-gsync 2,984, mobsim-e 2,286, ...). Phase 2 adds about 35k of them
@@ -1034,14 +1074,20 @@ Always:
   y axis for all, color = phase, rust solid with circles and DSim dashed with squares as in plot 1, lines 1 pt as in
   plot 1, values below 1 ms left out. The user rejected the phase shares (no absolute reference), stacked bars in
   seconds, and separate rows for rust and DSim; those functions are removed.
-- Phases of rust come from `instrument_process_controller.csv`: `run_mobsim_phase` (since matsim-rust d41dba8, so
-  `scaling-v2` and later; it includes `prepare_for_mobsim`, `split_for_mobsim` and collecting the agents, 0.3-1.6 s more
-  than `simulation::run`, growing with the agents), `run_scoring_phase` and `run_replanning_phase`. They follow each
-  other without gaps, so `other` is about 0 in rust.
+- Phases of rust: the mobsim is the loop, `simulation::run` of rank 0 (`instrument_process_0.csv`), as in the RTR;
+  scoring and replanning are `run_scoring_phase` and `run_replanning_phase` of `instrument_process_controller.csv`.
+  - **Before 2026-12-17:** The mobsim was `run_mobsim_phase` (since matsim-rust d41dba8). That span also includes
+    `prepare_for_mobsim`, `split_for_mobsim`, building the partitions and collecting the agents: 0.3-0.45 s more than
+    the loop at 0 % and up to 1.6 s with agents.
+  - **Why changed:** With it, plot 2 showed rust slower than DSim at 0 % and one partition (0.45 s against 0.14 s),
+    although its loop is four times as fast (0.034 s, RTR 3.84M against 0.93M). The user wants the loop for both
+    engines.
+  - **`other` of rust:** that setup, and from matsim-rust `ph/experienced-plans-span` on also
+    `write_experienced_plans`.
 - `other` of DSim (from the logfile timestamps): setup of the mobsim before the loop (PersonPrepareForSim, one LP per
   partition created anew every iteration) and teardown plus after-mobsim listeners, growing with the partitions (about
   6 s at 192 partitions, also at 0 %), and the analyses at the end of the iteration (ModeStats, ScoreStats, ...,
-  about 1.2 s at 10 %). So the mobsim of DSim in plot 2 is only its loop, while that of rust includes its setup.
+  about 1.2 s at 10 %). So in plot 2 the mobsim of both engines is only the loop.
 - Do not put the engine colors next to the pct or phase colors: rust red and the orange of 3 % or scoring cannot be
   told apart (validator FAIL).
 - Plot 3 has one panel with all pct values (the user wants it that way, unlike plot 1). On the left are the RTR lines

@@ -1,0 +1,58 @@
+# Phase 2 of the experiments for the paper: DSim with transit vehicles, the counterpart of the variant schedule of
+# partitioning.toml (rust). Asked for by the user on 2026-12-17, because rtr_vs_parts_schedule had no DSim.
+#
+#   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-pt-dsim.toml submit experiments/dsim-partitioning-schedule.toml --dry-run
+#
+# pt teleported of DSim: dsim-partitioning.toml.
+
+comment = """
+Phase 2, DSim with transit vehicles: the pt configs berlin-v7.1-<pct>pct.pt.dsim.config.xml (transit.useTransit=true),
+where DSim drives the transit vehicles on the network (pt links) and the passengers board and alight them. Counterpart
+of the variant schedule of partitioning (rust), whose ScheduleBasedTeleportation moves the vehicles from stop to stop
+by the schedule without the network: both simulate transit vehicles and passengers, with different models. Only the
+networks metis-minconn-const, chosen on 2026-12-17 for the later runs (the methods differ by about 2 % in phase 2),
+dsim.partitioning=none, pct 1/3/10 (rust schedule has no 0pct), partitions 1, 4, 16, 32, 64, 96, 128, 192. As
+dsim-partitioning: three iterations without replanning (fractionOfIterationsToDisableInnovation = 0), RTR the median
+of iterations 1-2, queue/FIFO, events off, two repetitions, the same jar. Unlike dsim-partitioning, ReRoute is
+replaced by SelectExpBeta, so that DSim does not build its routers in every iteration and the replanning phase is
+the plan selection only, as in rust (results unchanged).
+"""
+
+iterations = 3
+repetitions = 2
+# no new plans: innovative strategies are off after iteration 0, SelectExpBeta keeps the only plan of each person.
+# ReRoute (the first strategy of each subpopulation) becomes a second SelectExpBeta: with weight 0, DSim would still
+# build a trip router per thread in every iteration (up to 1.8 s at 192 partitions), so the replanning would not be
+# comparable with rust. Tested locally on 2026-12-17 (1pct, 8 partitions, jar c23368b): identical trips, legs and
+# scores, replanning of iteration 1 24 ms instead of 64 ms, no "[PlanRouter] starting".
+extra_args = [
+    "--config:replanning.fractionOfIterationsToDisableInnovation=0",
+    "--config:replanning.strategysettings[subpopulation=person].strategyName=SelectExpBeta",
+    "--config:replanning.strategysettings[subpopulation=freight].strategyName=SelectExpBeta",
+    "--config:replanning.strategysettings[subpopulation=goodsTraffic].strategyName=SelectExpBeta",
+    "--config:replanning.strategysettings[subpopulation=commercialPersonTraffic].strategyName=SelectExpBeta",
+    "--config:replanning.strategysettings[subpopulation=commercialPersonTraffic_service].strategyName=SelectExpBeta",
+]
+
+# The config of the settings (pt simulated by DSim), written out for clarity.
+config = "input/{version}/berlin-{version}-{pct}pct.pt.dsim.config.xml"
+
+# Those of dsim-partitioning: its longest runs took 2.6 / 6.0 / 19.9 min (1 / 3 / 10pct, one partition). With transit
+# vehicles, DSim's RTR at 96 partitions was 15-35 % lower in dsim-validation-it0 than teleported.
+[time_limit]
+"1" = [[1, "00:25:00"], [192, "00:20:00"]]
+"3" = [[1, "00:45:00"], [4, "00:30:00"], [192, "00:20:00"]]
+"10" = [[1, "01:30:00"], [4, "01:00:00"], [16, "00:40:00"], [192, "00:30:00"]]
+
+[variants]
+schedule = []
+
+[[grid]]
+pct = [1, 3, 10]
+parts = [1, 4, 16, 32, 64, 96, 128, 192]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [false]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = ["schedule"]

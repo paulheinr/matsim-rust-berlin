@@ -3,6 +3,9 @@
 #   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-pt-dsim.toml submit experiments/dsim-partitioning.toml --dry-run
 #
 # rust on the same networks: partitioning.toml. Setup checked by dsim-partitioning-check-v2.toml.
+#
+# Superseded for metis-minconn-const (2026-12-17): dsim-partitioning-v2.toml repeats those runs without the router
+# setup in DSim's replanning, and its runs replace the metis-minconn-const runs of this experiment in the evaluation.
 
 comment = """
 Phase 2: DSim on the same partitioned networks as rust in partitioning (metis-minconn-const, bisect-x,

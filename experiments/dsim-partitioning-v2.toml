@@ -1,0 +1,53 @@
+# Phase 2, DSim with pt teleported on metis-minconn-const, repeated without the router setup in the replanning. Asked
+# for by the user on 2026-12-17. Its runs replace the metis-minconn-const runs of dsim-partitioning in the evaluation.
+#
+#   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-pt-dsim.toml submit experiments/dsim-partitioning-v2.toml --dry-run
+#
+# DSim with transit vehicles: dsim-partitioning-schedule.toml.
+
+comment = """
+Phase 2, DSim with pt teleported: the metis-minconn-const runs of dsim-partitioning again, with ReRoute replaced by
+SelectExpBeta. In dsim-partitioning, DSim initialized ReRoute (weight 0 without innovation) in every iteration and
+built a trip router per thread, up to 1.8 s of its replanning phase at 192 partitions, which made the replanning not
+comparable with rust. Everything else as there: configs berlin-v7.1-<pct>pct.pt-teleported.dsim.config.xml (0pct the
+1pct pt config with transit.useTransit=false), pct 0/1/3/10, partitions 1, 4, 16, 32, 64, 96, 128, 192, three
+iterations without innovation, queue/FIFO, events off, two repetitions, the same jar (c23368b). Results are unchanged
+by the switch (tested locally: identical trips, legs and scores). These runs replace the metis-minconn-const runs of
+dsim-partitioning; its bisect-x and bisect-alternating runs stay as they are (methods not used later).
+"""
+
+iterations = 3
+repetitions = 2
+# no new plans: innovative strategies are off after iteration 0, SelectExpBeta keeps the only plan of each person.
+# ReRoute (the first strategy of each subpopulation) becomes a second SelectExpBeta, see dsim-partitioning-schedule.toml.
+extra_args = [
+    "--config:replanning.fractionOfIterationsToDisableInnovation=0",
+    "--config:replanning.strategysettings[subpopulation=person].strategyName=SelectExpBeta",
+    "--config:replanning.strategysettings[subpopulation=freight].strategyName=SelectExpBeta",
+    "--config:replanning.strategysettings[subpopulation=goodsTraffic].strategyName=SelectExpBeta",
+    "--config:replanning.strategysettings[subpopulation=commercialPersonTraffic].strategyName=SelectExpBeta",
+    "--config:replanning.strategysettings[subpopulation=commercialPersonTraffic_service].strategyName=SelectExpBeta",
+]
+
+# pt teleported; 0pct takes the 1pct pt config of [pct.0] in the settings, the variant turns off its transit
+config = "input/{version}/berlin-{version}-{pct}pct.pt-teleported.dsim.config.xml"
+
+# Those of dsim-partitioning (its longest runs: 2.6 / 6.0 / 19.9 min at 1 / 3 / 10pct, one partition).
+[time_limit]
+"0" = "00:15:00"
+"1" = [[1, "00:25:00"], [192, "00:20:00"]]
+"3" = [[1, "00:45:00"], [4, "00:30:00"], [192, "00:20:00"]]
+"10" = [[1, "01:30:00"], [4, "01:00:00"], [16, "00:40:00"], [192, "00:30:00"]]
+
+[variants]
+teleported = ["--config:transit.useTransit=false"]
+
+[[grid]]
+pct = [0, 1, 3, 10]
+parts = [1, 4, 16, 32, 64, 96, 128, 192]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [false]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = ["teleported"]
