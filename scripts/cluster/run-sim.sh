@@ -17,7 +17,9 @@
 # array of additional arguments, appended last). Unset optional values leave the value of the config.
 #
 # rust: with TRIPS_JAR (a matsim-berlin jar), MATSim's TripsAndLegsCsvWriter writes output_trips.csv.zst and
-# output_legs.csv.zst from the experienced plans after a successful simulation, in the same job.
+# output_legs.csv.zst from the experienced plans after a successful simulation, in the same job. Without TRIPS_JAR,
+# rust writes no experienced plans (--set scoring.write_experienced_plans=false, before EXTRA_ARGS, which can set it to
+# true again): writing them takes about 60 s in iteration 0 and 110 s in the last one at 10pct.
 #
 # With ENGINE=dsim (set in cluster-dsim.toml), BIN is the matsim-berlin jar and the run is done with DSim. Optional:
 # PLANS, VEHICLES and FACILITIES (otherwise those of the config), SCORING_CONFIG (--scoring-config of
@@ -157,6 +159,10 @@ else
     fi
     if [[ -n ${SEED:-} ]]; then
         CMD+=(--set "computational_setup.random_seed=$SEED")
+    fi
+    # Only the trips writer needs the experienced plans. Before EXTRA_ARGS, which can switch them on again.
+    if [[ -z ${TRIPS_JAR:-} ]]; then
+        CMD+=(--set "scoring.write_experienced_plans=false")
     fi
 fi
 CMD+=(${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"})

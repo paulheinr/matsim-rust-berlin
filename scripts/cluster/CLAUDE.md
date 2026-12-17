@@ -694,7 +694,8 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
       step is. Local (Mac, 1pct, 8 partitions, gitignored `output/events-local/`): 11.0 s without, 14.4 s with events
       (+3.4 s), so the cost grows with the number of partitions (not explained; ideas: global sync waits for the
       partition with the most events in every step, 128 zstd contexts compete for the caches).
-    - Not related to events: `run_scoring_phase` of iteration 0 takes 104-114 s at 10pct (1pct 10-11 s).
+    - Not related to events: `run_scoring_phase` of iteration 0 takes 104-114 s at 10pct (1pct 10-11 s). That is
+      the writing of the experienced plans, see "Scoring in phase 2" below.
     - `events-format` (2026-12-14, the user asked for it): since 49be0d8, `--set output.compression_type=<proto|none|
       gz|zst>` overrides the default zst of `berlin_iterations_v7` (for all output files). zst (control), proto and
       xml (none), events on, 1pct and 10pct, 128 partitions, two repetitions; binary `7108a8da3ec6`, cluster repo at
@@ -835,6 +836,25 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
           transit engine per step (at 4 partitions still 2.5k against 15.4k at 1pct).
         - Spread of the two repetitions: median 3 %, p90 13 %. The large ones are at 192 partitions and at 0pct (1pct,
           metis, global sync, 192: 12.4k and 28.9k).
+      - **Scoring in phase 2** (2026-12-16, the user asked why plot 2 shows rust scoring about 50 times as slow as in
+        scaling-v6):
+        - **The scoring itself:** It is not slower. Iteration 1 takes 0.11-0.13 s at 1pct and 0.9-1.1 s at 10pct
+          (scaling-v6 0.07 s and 0.6-1.1 s), with twice as many persons (52,301 instead of 25,351 at 1pct; the plans
+          of scaling-v6 have no pt users).
+        - **The writing:** `run_scoring_phase` also writes the experienced plans, in iteration 0 and in the last one
+          (there twice, `ITERS/` and `output/`). At 10pct that takes 55-64 s and 109-112 s (scaling-v6: 11-15 s and
+          17-18 s). It is about 6 times as costly as before: twice the persons with longer plans, and XML with zstd
+          instead of protobuf (zst by default of `berlin_iterations_v7` since e87cba7).
+        - **The evaluation:** `steady` took iterations 1-8, which with 3 iterations includes the last one. The median
+          of two values is their mean, so about half of the writing time.
+        - **DSim:** Its scoring grew about 5-fold in every iteration (1pct 0.05 -> 0.22 s, 10pct 0.48 -> 2.5 s), with
+          no peak in the last iteration (`writeExperiencedPlans` false). The old benchmark config of matsim-berlin
+          removed the pt users and scored travel time only; dsim-partitioning scores all persons with `scoring.xml`.
+        - **Changed:**
+          - `steady` drops iteration 0 and the last iteration of each run.
+          - rust runs without `TRIPS_JAR` write no experienced plans (`run-sim.sh`, `run-routing.sh`).
+          - matsim-rust writes them in a span of its own, `write_experienced_plans`; branch
+            `ph/experienced-plans-span`, not merged yet.
     - Inodes before phase 2 (2026-12-14, with the user's approval; before 192.8k of 250k): deleted the per-rank logs
       `log_process_<rank>.txt` (except `controller` and `0`) of all 19 finished experiments in `output/experiments`
       (23,730 files; scaling-v6 5,222, scaling-v6-gsync 2,984, mobsim-e 2,286, ...). Phase 2 adds about 35k of them
@@ -908,6 +928,9 @@ The details are in [README.md](README.md).
       - If the adapter cannot connect within `retry_time_seconds`, the run fails with "adapter router stopped before
         it was ready".
     - `retry_time_seconds` can only be set in the config file; `--set` has no handler for it.
+- rust without `TRIPS_JAR` (since 2026-12-16): `run-sim.sh` and `run-routing.sh` pass
+  `--set scoring.write_experienced_plans=false` before `EXTRA_ARGS`, because only the trips writer reads the
+  experienced plans. An experiment that needs them sets `scoring.write_experienced_plans=true` in its `extra_args`.
 - DSim `runtimes-*/tasks.csv` (about 23 MB per run) is not fetched by default. Add it with `extra_files` in `[fetch]`
   only if the user wants it in svn.
 
@@ -964,8 +987,10 @@ Always:
 - Definitions:
   - Real-time ratio = simulated seconds (36 h) / wall time of the simulation loop. rust: span `simulation::run` of
     rank 0. DSim: the ratio it logs per iteration, measured over the same loop.
-  - The real-time ratio is the median over iterations 1-9, the phases over iterations 1-8. Iteration 0 includes the
-    setup.
+  - The real-time ratio is the median over iterations 1-9.
+  - The phases are the median over the iterations from 1 to the second to last of each run (`load.steady`, since
+    2026-12-16): 1-8 of 10 iterations, only 1 of 3. Iteration 0 includes the setup, and iteration 0 and the last
+    write the plans; rust up to matsim-rust 1746d6af does that within `run_scoring_phase`.
   - The 1-second stopwatch of DSim is not needed: the logfile timestamps have millisecond resolution.
 - Colors: pct 1/3/10 use categorical blue, orange and aqua (validated for all pairs), and 0 % is gray. The axis
   label is "RTR"; the paper explains the details.

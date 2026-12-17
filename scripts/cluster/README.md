@@ -121,6 +121,11 @@ uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-validation-
   after a successful simulation, in the same job: it writes `output_trips.csv.zst` and `output_legs.csv.zst` from
   `output_experienced_plans.xml.zst`. `result.json` then also has `sim_end` and `sim_elapsed_s` (the simulation
   alone), and `runs.csv` has these columns too. If the trips writer fails, the run has a non-zero exit code.
+- rust without `TRIPS_JAR`: `run-sim.sh` and `run-routing.sh` pass `--set scoring.write_experienced_plans=false`
+  before `EXTRA_ARGS`.
+  - **Why:** Only the trips writer reads the experienced plans, and writing them costs about 60 s in iteration 0 and
+    110 s in the last iteration at 10pct.
+  - **Override:** An experiment that needs them sets `extra_args = ["--set", "scoring.write_experienced_plans=true"]`.
 - DSim: `SCORING_CONFIG` is the scoring file of shared-svn (the same as in the rust configs); vehicles and facilities
   come from the configs.
 - `[fetch] extra_files` add the trips files (`runs/*/output/output_trips.csv.zst`, DSim

@@ -20,7 +20,7 @@
 #
 # run.env has the variables of the rust runs of run-sim.sh (BIN, CONFIG, NUM_PARTS, SCORING_MODE, WRITE_EVENTS and
 # optionally NETWORK, LAST_ITERATION, TRAFFIC_DYNAMICS, LINK_DYNAMICS, SEED, PLANS, EXTRA_ARGS, TRIPS_JAR, JAVA,
-# JAVA_OPTS) and
+# JAVA_OPTS; as there, rust writes no experienced plans without TRIPS_JAR) and
 # - ROUTER_JAR, an executable jar (e.g. the jar of this repository, main class org.matsim.routing.RoutingServer), or
 #   ROUTER_CLASSPATH and ROUTER_CLASS for another main class. A router takes --config, --threads, --port and
 #   --output, opens its port only when it is ready and ends on Shutdown.
@@ -125,6 +125,10 @@ if [[ -n ${SEED:-} ]]; then
 fi
 if [[ -n ${WORKER_THREADS:-} ]]; then
     CMD+=(--set "computational_setup.adapter_worker_threads=$WORKER_THREADS")
+fi
+# Only the trips writer needs the experienced plans. Before EXTRA_ARGS, which can switch them on again.
+if [[ -z ${TRIPS_JAR:-} ]]; then
+    CMD+=(--set "scoring.write_experienced_plans=false")
 fi
 CMD+=(${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"})
 
