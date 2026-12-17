@@ -895,6 +895,9 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
           the counterpart of rust's variant schedule (ScheduleBasedTeleportation, a different model).
           metis-minconn-const only, pct 1/3/10, partitions 1-192, two repetitions, ReRoute replaced by SelectExpBeta.
           48 runs, limits of dsim-partitioning (sum 23.3 node hours).
+        - Submitted on 2026-12-17 with the user's go (cluster repo at b661e9b, jar c23368b): dsim-partitioning-v2
+          jobs 9771729-9771792, dsim-partitioning-schedule jobs 9771793-9771840, output in
+          `output/experiments/submit-dsim-partitioning-{v2,schedule}.log`.
     - Inodes before phase 2 (2026-12-14, with the user's approval; before 192.8k of 250k): deleted the per-rank logs
       `log_process_<rank>.txt` (except `controller` and `0`) of all 19 finished experiments in `output/experiments`
       (23,730 files; scaling-v6 5,222, scaling-v6-gsync 2,984, mobsim-e 2,286, ...). Phase 2 adds about 35k of them
