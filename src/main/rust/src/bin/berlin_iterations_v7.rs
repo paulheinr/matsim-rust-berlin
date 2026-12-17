@@ -1,4 +1,4 @@
-use clap::Parser;
+use clap::{ArgGroup, Parser};
 use matsim_rust::external_services::routing::RoutingServiceAdapterFactory;
 use matsim_rust::external_services::routing::timetable_adapter::TimetableRoutingAdapterFactory;
 use matsim_rust::external_services::{AsyncExecutor, ExternalServiceType};
@@ -18,14 +18,19 @@ use matsim_rust::simulation::replanning::selectors::DefaultSelector;
 use matsim_rust::simulation::scenario::Scenario;
 use matsim_rust::simulation::scenario::population::PREPLANNING_HORIZON;
 use matsim_rust::simulation::scenario::transit::{TransitRouteStop, TransitSchedule};
-use matsim_rust::simulation::scenario::trip_structure_utils::{get_trip_spans_default, identify_main_mode};
+use matsim_rust::simulation::scenario::trip_structure_utils::{
+    get_trip_spans_default, identify_main_mode,
+};
 use rand::RngExt;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tracing::info;
 
 #[derive(Parser, Debug, Clone)]
 #[command(author, version, about, long_about = None)]
+#[command(group(ArgGroup::new("stop_delays").args(["stop_delay_probability", "stop_delay_lines"]).multiple(true)))]
 struct Args {
     #[clap(flatten)]
     delegate: CommandLineArgs,
@@ -71,21 +76,39 @@ struct Args {
     /// except with --no-versions), otherwise they ask again (`EarlyRequests` of matsim-rust). Needs --pretrip.
     #[arg(long, requires = "pretrip")]
     early_requests: Option<u64>,
-    /// Probability that a departure of the schedule is delayed at one stop (see --stop-delay-mean). The delays are
-    /// carried out with the timetable snapshots, so not with --no-versions; needs --stop-delay-mean and
+    /// Probability that a departure of the schedule is delayed at one stop (see --stop-delay-mean), for all lines
+    /// that --stop-delay-lines does not list. Without routers, the drivers carry out the delays on their own; with
+    /// them, together with the timetable snapshots, so not with --no-versions. Needs --stop-delay-mean and
     /// --stop-delay-seed.
-    #[arg(long, requires_all = ["stop_delay_mean", "stop_delay_seed", "interval"], conflicts_with = "no_versions")]
+    #[arg(long, requires_all = ["stop_delay_mean", "stop_delay_seed"], conflicts_with = "no_versions")]
     stop_delay_probability: Option<f64>,
-    /// Mean in seconds of the exponentially distributed extra travel time on the section before the delayed stop.
-    #[arg(long, requires_all = ["stop_delay_probability", "stop_delay_seed"])]
+    /// CSV file with the columns `line_id` (id of a transitLine of the schedule) and `probability` (in [0, 1]): the
+    /// probability that a departure of this line is delayed. Lines not in the file get --stop-delay-probability, or 0
+    /// without it. An optional column `mean` gives the line its own mean delay in seconds (> 0); without the column
+    /// or with an empty cell, the line gets --stop-delay-mean. An unknown line, a line listed twice, a probability
+    /// outside [0, 1] or an invalid mean aborts the run. As --stop-delay-probability, not with --no-versions; needs
+    /// --stop-delay-mean and --stop-delay-seed.
+    #[arg(long, requires_all = ["stop_delay_mean", "stop_delay_seed"], conflicts_with = "no_versions")]
+    stop_delay_lines: Option<PathBuf>,
+    /// Mean in seconds of the exponentially distributed extra travel time on the section before the delayed stop,
+    /// for all lines without their own mean in --stop-delay-lines. Needs --stop-delay-probability or
+    /// --stop-delay-lines.
+    #[arg(long, requires_all = ["stop_delays", "stop_delay_seed"])]
     stop_delay_mean: Option<f64>,
-    /// Seed of the drawn stop delays; with it and the departure id, they are reproducible.
-    #[arg(long, requires_all = ["stop_delay_probability", "stop_delay_mean"])]
+    /// Seed of the drawn stop delays; with it and the departure id, they are reproducible. Needs
+    /// --stop-delay-probability or --stop-delay-lines.
+    #[arg(long, requires_all = ["stop_delays", "stop_delay_mean"])]
     stop_delay_seed: Option<u64>,
 }
 
 // All subpopulations of Berlin v7.1 get the same strategies, as in the DSim runs (OpenBerlinDSimBenchmark).
-const SUBPOPULATIONS: [&str; 5] = ["person", "freight", "goodsTraffic", "commercialPersonTraffic", "commercialPersonTraffic_service"];
+const SUBPOPULATIONS: [&str; 5] = [
+    "person",
+    "freight",
+    "goodsTraffic",
+    "commercialPersonTraffic",
+    "commercialPersonTraffic_service",
+];
 
 #[hotpath::main]
 fn main() {
@@ -95,8 +118,14 @@ fn main() {
     let delegate = args.delegate;
 
     info!("Starting Berlin example with args: {:?}", delegate);
-    let last_iteration_set = delegate.overrides.iter().any(|(key, _)| key == "controller.last_iteration");
-    let compression_type_set = delegate.overrides.iter().any(|(key, _)| key == "output.compression_type");
+    let last_iteration_set = delegate
+        .overrides
+        .iter()
+        .any(|(key, _)| key == "controller.last_iteration");
+    let compression_type_set = delegate
+        .overrides
+        .iter()
+        .any(|(key, _)| key == "output.compression_type");
 
     // load config
     let mut config = Config::from_args(delegate);
@@ -114,13 +143,32 @@ fn main() {
 
     config.replanning_mut().strategy_settings.clear();
     for subpopulation in SUBPOPULATIONS {
-        config.replanning_mut().strategy_settings.push(StrategySetting::new(DefaultStrategy::ReRoute.to_string(), 0.2, subpopulation.to_string()));
-        config.replanning_mut().strategy_settings.push(StrategySetting::new(DefaultSelector::SelectExpBeta.to_string(), 0.8, subpopulation.to_string()));
+        config
+            .replanning_mut()
+            .strategy_settings
+            .push(StrategySetting::new(
+                DefaultStrategy::ReRoute.to_string(),
+                0.2,
+                subpopulation.to_string(),
+            ));
+        config
+            .replanning_mut()
+            .strategy_settings
+            .push(StrategySetting::new(
+                DefaultSelector::SelectExpBeta.to_string(),
+                0.8,
+                subpopulation.to_string(),
+            ));
     }
     config.computational_setup_mut().replanning_threads = args.num_parts as u32;
     config.computational_setup_mut().scoring_threads = args.num_parts as u32;
 
-    config.routing_mut().network_modes.append(&mut vec!["bike", "car", "truck", "ride", "freight"].iter().map(|s| s.to_string()).collect());
+    config.routing_mut().network_modes.append(
+        &mut vec!["bike", "car", "truck", "ride", "freight"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect(),
+    );
     if !args.router_ip.is_empty() {
         // config.routing_mut().mode = RoutingMode::AdHoc;
     }
@@ -136,19 +184,37 @@ fn main() {
         person.plans_mut().retain(|plan| plan.selected);
     }
     if args.pt_arrival_shift > 0 && !scenario.transit_schedule.is_empty() {
-        shift_arrival_offsets(&mut scenario.transit_schedule, Duration::from_secs(args.pt_arrival_shift));
+        shift_arrival_offsets(
+            &mut scenario.transit_schedule,
+            Duration::from_secs(args.pt_arrival_shift),
+        );
     }
-    if let (Some(probability), Some(mean), Some(seed)) = (
-        args.stop_delay_probability,
-        args.stop_delay_mean,
-        args.stop_delay_seed,
-    ) {
-        draw_stop_delays(&mut scenario.transit_schedule, probability, mean, seed);
-    }
+    // clap: --stop-delay-mean and --stop-delay-seed need --stop-delay-probability or --stop-delay-lines, and those
+    // need both
+    let stop_delays_drawn =
+        if let (Some(mean), Some(seed)) = (args.stop_delay_mean, args.stop_delay_seed) {
+            let lines = match &args.stop_delay_lines {
+                Some(path) => read_line_delays(path, &scenario.transit_schedule)
+                    .unwrap_or_else(|e| panic!("--stop-delay-lines {}: {e}", path.display())),
+                None => HashMap::new(),
+            };
+            let parameters = DelayParameters {
+                default_probability: args.stop_delay_probability.unwrap_or(0.0),
+                default_mean: mean,
+                lines,
+            };
+            draw_stop_delays(&mut scenario.transit_schedule, &parameters, seed);
+            true
+        } else {
+            false
+        };
     if args.pretrip {
         // clap: --pretrip needs --router-ip, which needs --interval and --information-delay
         let horizon = args.interval.unwrap() + args.information_delay.unwrap();
-        add_preplanning_horizon(&mut scenario, u32::try_from(horizon).expect("horizon too large"));
+        add_preplanning_horizon(
+            &mut scenario,
+            u32::try_from(horizon).expect("horizon too large"),
+        );
     }
 
     // create controller
@@ -170,9 +236,13 @@ fn main() {
             tolerance: Duration::from_secs(tolerance),
             information_delay: timing.as_ref().map(|timing| timing.information_delay),
         });
-        let (c, s) = with_external_routers(controller, args.router_ip, config, timing, early_requests);
+        let (c, s) =
+            with_external_routers(controller, args.router_ip, config, timing, early_requests);
         controller = c;
         snapshots = s;
+    } else if stop_delays_drawn {
+        // without routers, only the drivers that carry out the stop delays are added to the default agent sources
+        controller = controller.add_agent_source(StopDelayDriverAgentSource);
     }
     controller.build().unwrap().run();
     if let Some(snapshots) = snapshots {
@@ -267,15 +337,118 @@ struct DrawnDelays {
     max_seconds: u64,
 }
 
+/// Probability that a departure is delayed and mean of its delay, per transit line (see `--stop-delay-lines`).
+struct DelayParameters {
+    /// Probability for the lines that are not in `lines`.
+    default_probability: f64,
+    /// Mean delay in seconds for the lines without their own mean.
+    default_mean: f64,
+    /// By the external id of the line.
+    lines: HashMap<String, LineDelay>,
+}
+
+/// A row of `--stop-delay-lines`.
+struct LineDelay {
+    probability: f64,
+    /// Mean delay in seconds; `None` takes [`DelayParameters::default_mean`].
+    mean: Option<f64>,
+}
+
+impl DelayParameters {
+    /// The same probability and mean for all lines.
+    #[cfg(test)]
+    fn all(probability: f64, mean: f64) -> Self {
+        Self {
+            default_probability: probability,
+            default_mean: mean,
+            lines: HashMap::new(),
+        }
+    }
+
+    /// Probability and mean delay in seconds of `line`.
+    fn of(&self, line: &str) -> (f64, f64) {
+        match self.lines.get(line) {
+            Some(delay) => (delay.probability, delay.mean.unwrap_or(self.default_mean)),
+            None => (self.default_probability, self.default_mean),
+        }
+    }
+}
+
+/// Reads the delays per line of `--stop-delay-lines` from the CSV file at `path` (columns `line_id`, `probability`
+/// and optionally `mean`, whose cells may be empty). Fails on a line that `schedule` does not have, a line listed
+/// twice, a probability outside [0, 1], or a mean that is no finite number > 0.
+fn read_line_delays(
+    path: &Path,
+    schedule: &TransitSchedule,
+) -> Result<HashMap<String, LineDelay>, String> {
+    let known: HashSet<&str> = schedule.lines().map(|line| line.id.external()).collect();
+    let mut reader = csv::Reader::from_path(path).map_err(|e| e.to_string())?;
+    let headers = reader.headers().map_err(|e| e.to_string())?.clone();
+    let column = |name: &str| headers.iter().position(|h| h == name);
+    let required = |name: &str| column(name).ok_or_else(|| format!("no column {name}"));
+    let (line_column, probability_column) = (required("line_id")?, required("probability")?);
+    let mean_column = column("mean");
+    let mut lines = HashMap::new();
+    for record in reader.records() {
+        let record = record.map_err(|e| e.to_string())?;
+        let row = record.position().map_or(0, |p| p.line());
+        let line = &record[line_column];
+        let value = &record[probability_column];
+        let probability: f64 = value
+            .trim()
+            .parse()
+            .map_err(|_| format!("row {row}: probability {value:?} of line {line} is no number"))?;
+        if !(0.0..=1.0).contains(&probability) {
+            return Err(format!(
+                "row {row}: probability {probability} of line {line} is not in [0, 1]"
+            ));
+        }
+        let mean = match mean_column.map(|c| record[c].trim()) {
+            None | Some("") => None,
+            Some(value) => {
+                let mean: f64 = value.parse().map_err(|_| {
+                    format!("row {row}: mean {value:?} of line {line} is no number")
+                })?;
+                if !(mean.is_finite() && mean > 0.0) {
+                    return Err(format!(
+                        "row {row}: mean {mean} of line {line} is not a finite number > 0"
+                    ));
+                }
+                Some(mean)
+            }
+        };
+        if !known.contains(line) {
+            return Err(format!(
+                "row {row}: line {line} is not in the transit schedule"
+            ));
+        }
+        if lines
+            .insert(line.to_string(), LineDelay { probability, mean })
+            .is_some()
+        {
+            return Err(format!("row {row}: line {line} is listed twice"));
+        }
+    }
+    info!(
+        "Read the stop delay probabilities of {} lines, {} of them with their own mean, from {}.",
+        lines.len(),
+        lines.values().filter(|delay| delay.mean.is_some()).count(),
+        path.display()
+    );
+    Ok(lines)
+}
+
 /// Draws exogenous stop delays for the departures of `schedule`, the model of D01 in `docs/exogenous-pt-delays.md`: with
-/// `probability`, a departure is delayed at one stop (uniform among all stops but the first) by an exponentially
-/// distributed extra travel time with mean `mean_seconds` on the section before it, rounded to whole seconds. Applied
-/// here to all departures of all modes; per-mode profiles are milestone M5. The draws depend only on `seed` and the
-/// departure id. The delay is set as the attribute `delays`, which `StopDelayDriverAgentSource` carries out.
+/// the probability of its line in `parameters`, a departure is delayed at one stop (uniform among all stops but the
+/// first) by an exponentially distributed extra travel time with the mean of its line on the section before it, rounded
+/// to whole seconds. The draws of a departure depend only on `seed` and its id, and the Bernoulli draw comes first: so
+/// one probability and mean for all lines gives the same delays as before there were parameters per line, a higher
+/// probability of a line only adds delayed departures, and a higher mean of a line only lengthens its delays (the
+/// same uniform number is scaled by the mean). The delay is set as the attribute `delays`, which
+/// `StopDelayDriverAgentSource` carries out.
 fn draw_stop_delays(
     schedule: &mut TransitSchedule,
-    probability: f64,
-    mean_seconds: f64,
+    parameters: &DelayParameters,
     seed: u64,
 ) -> DrawnDelays {
     let mut result = DrawnDelays {
@@ -285,17 +458,25 @@ fn draw_stop_delays(
         max_seconds: 0,
     };
     let mut sum = 0u64;
+    // departures, delayed departures and the sum of their delays per transport mode, for the log
+    let mut by_mode: BTreeMap<String, (usize, usize, u64)> = BTreeMap::new();
     let indices: Vec<_> = schedule
         .indexed_departures()
         .map(|(index, departure)| (index, departure.id.external().to_string()))
         .collect();
     for (index, id) in indices {
         result.departures += 1;
+        let route = schedule.route(schedule.departure_route(index));
+        let (probability, mean_seconds) = parameters.of(route.line.external());
+        let mode = by_mode
+            .entry(route.transport_mode.external().to_string())
+            .or_default();
+        mode.0 += 1;
         let mut rng = get_rng(seed, "stop_delays", &id);
         if rng.random::<f64>() >= probability {
             continue;
         }
-        let stops = schedule.route(schedule.departure_route(index)).stops.len();
+        let stops = route.stops.len();
         if stops < 2 {
             continue;
         }
@@ -310,6 +491,8 @@ fn draw_stop_delays(
             format!("[{{\"stopIndex\":{stop},\"arrivalDelayOffset\":{delay}}}]"),
         );
         result.delayed += 1;
+        mode.1 += 1;
+        mode.2 += delay;
         sum += delay;
         result.max_seconds = result.max_seconds.max(delay);
     }
@@ -320,6 +503,16 @@ fn draw_stop_delays(
         "Drew stop delays for {} of {} departures, mean {:.1} s, max {} s.",
         result.delayed, result.departures, result.mean_seconds, result.max_seconds
     );
+    for (mode, (departures, delayed, sum)) in &by_mode {
+        let mean = if *delayed > 0 {
+            *sum as f64 / *delayed as f64
+        } else {
+            0.0
+        };
+        info!(
+            "Stop delays of mode {mode}: {delayed} of {departures} departures, mean {mean:.1} s."
+        );
+    }
     result
 }
 
@@ -330,8 +523,12 @@ fn add_preplanning_horizon(scenario: &mut Scenario, horizon: u32) {
     for person in scenario.population.persons.values_mut() {
         let plan = person.selected_plan_mut();
         for span in get_trip_spans_default(&plan.elements) {
-            if identify_main_mode(span.trip_elements(&plan.elements)).is_some_and(|mode| mode == "pt") {
-                span.origin_mut(&mut plan.elements).attributes.insert(PREPLANNING_HORIZON, horizon);
+            if identify_main_mode(span.trip_elements(&plan.elements))
+                .is_some_and(|mode| mode == "pt")
+            {
+                span.origin_mut(&mut plan.elements)
+                    .attributes
+                    .insert(PREPLANNING_HORIZON, horizon);
                 marked += 1;
             }
         }
@@ -409,10 +606,22 @@ mod tests {
             stop(Some(600), None),
         ];
         assert_eq!(shift_stops(&mut stops, Duration::from_secs(30)), (4, 1));
-        let arrivals: Vec<_> = stops.iter().map(|s| s.arrival_offset.map(|d| d.as_secs())).collect();
-        assert_eq!(arrivals, vec![Some(0), Some(270), Some(300), Some(450), Some(570)]);
-        let departures: Vec<_> = stops.iter().map(|s| s.departure_offset.map(|d| d.as_secs())).collect();
-        assert_eq!(departures, vec![Some(0), Some(300), Some(360), Some(480), None]);
+        let arrivals: Vec<_> = stops
+            .iter()
+            .map(|s| s.arrival_offset.map(|d| d.as_secs()))
+            .collect();
+        assert_eq!(
+            arrivals,
+            vec![Some(0), Some(270), Some(300), Some(450), Some(570)]
+        );
+        let departures: Vec<_> = stops
+            .iter()
+            .map(|s| s.departure_offset.map(|d| d.as_secs()))
+            .collect();
+        assert_eq!(
+            departures,
+            vec![Some(0), Some(300), Some(360), Some(480), None]
+        );
     }
 
     #[test]
@@ -431,11 +640,123 @@ mod tests {
                 })
                 .collect()
         };
-        let drawn = draw_stop_delays(&mut a, 1.0, 120.0, 7);
-        draw_stop_delays(&mut b, 1.0, 120.0, 7);
+        let drawn = draw_stop_delays(&mut a, &DelayParameters::all(1.0, 120.0), 7);
+        draw_stop_delays(&mut b, &DelayParameters::all(1.0, 120.0), 7);
         assert!(drawn.delayed > 0);
         assert_eq!(delays(&a), delays(&b));
-        assert_eq!(draw_stop_delays(&mut none, 0.0, 120.0, 7).delayed, 0);
+        assert_eq!(
+            draw_stop_delays(&mut none, &DelayParameters::all(0.0, 120.0), 7).delayed,
+            0
+        );
         assert!(delays(&none).iter().all(Option::is_none));
+    }
+
+    /// A line with probability 1 among lines with 0: only its departures are delayed, with the same delays as when
+    /// all lines have probability 1.
+    #[test]
+    fn stop_delays_per_line() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../integration/pt-delays/input/transit_schedule.xml");
+        let mut all = TransitSchedule::from_file(&path);
+        let mut one = TransitSchedule::from_file(&path);
+        let line = all.lines().next().unwrap().id.external().to_string();
+        assert!(
+            all.num_lines() > 1,
+            "the test needs a schedule with several lines"
+        );
+        let lines_and_delays = |s: &TransitSchedule| -> Vec<(String, Option<String>)> {
+            s.indexed_departures()
+                .map(|(index, d)| {
+                    let line = s
+                        .route(s.departure_route(index))
+                        .line
+                        .external()
+                        .to_string();
+                    let delay = d
+                        .attributes
+                        .get::<String>(STOP_DELAYS_ATTRIBUTE)
+                        .map(|v| v.to_string());
+                    (line, delay)
+                })
+                .collect()
+        };
+        draw_stop_delays(&mut all, &DelayParameters::all(1.0, 120.0), 7);
+        let only_line = DelayParameters {
+            default_probability: 0.0,
+            default_mean: 120.0,
+            lines: HashMap::from([(
+                line.clone(),
+                LineDelay {
+                    probability: 1.0,
+                    mean: None,
+                },
+            )]),
+        };
+        let drawn = draw_stop_delays(&mut one, &only_line, 7);
+        assert!(drawn.delayed > 0);
+        for ((l, expected), (_, actual)) in lines_and_delays(&all)
+            .into_iter()
+            .zip(lines_and_delays(&one))
+        {
+            if l == line {
+                assert_eq!(actual, expected);
+            } else {
+                assert_eq!(actual, None);
+            }
+        }
+    }
+
+    /// A line with its own, larger mean: its departures are delayed at the same stops by at least as much, and all
+    /// other lines keep their delays.
+    #[test]
+    fn stop_delays_mean_per_line() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../integration/pt-delays/input/transit_schedule.xml");
+        let mut base = TransitSchedule::from_file(&path);
+        let mut longer = TransitSchedule::from_file(&path);
+        let line = base.lines().next().unwrap().id.external().to_string();
+        // (line, stop index and delay) of every departure, from the attribute written by draw_stop_delays
+        let delays = |s: &TransitSchedule| -> Vec<(String, Option<(u64, u64)>)> {
+            s.indexed_departures()
+                .map(|(index, d)| {
+                    let line = s
+                        .route(s.departure_route(index))
+                        .line
+                        .external()
+                        .to_string();
+                    let delay = d.attributes.get::<String>(STOP_DELAYS_ATTRIBUTE).map(|v| {
+                        let numbers: Vec<u64> = v
+                            .split(|c: char| !c.is_ascii_digit())
+                            .filter(|n| !n.is_empty())
+                            .map(|n| n.parse().unwrap())
+                            .collect();
+                        (numbers[0], numbers[1])
+                    });
+                    (line, delay)
+                })
+                .collect()
+        };
+        draw_stop_delays(&mut base, &DelayParameters::all(1.0, 120.0), 7);
+        let mut parameters = DelayParameters::all(1.0, 120.0);
+        parameters.lines.insert(
+            line.clone(),
+            LineDelay {
+                probability: 1.0,
+                mean: Some(1000.0),
+            },
+        );
+        draw_stop_delays(&mut longer, &parameters, 7);
+        let mut longer_somewhere = false;
+        for ((l, before), (_, after)) in delays(&base).into_iter().zip(delays(&longer)) {
+            if l != line {
+                assert_eq!(after, before);
+            } else if let Some((stop, delay)) = before {
+                let (stop_after, delay_after) = after.expect("a delayed departure stays delayed");
+                assert_eq!(stop_after, stop);
+                assert!(delay_after >= delay);
+                longer_somewhere |= delay_after > delay;
+            }
+        }
+        assert!(longer_somewhere);
     }
 }

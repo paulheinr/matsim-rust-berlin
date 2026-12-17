@@ -43,6 +43,9 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
   Since 2026-12-14 the dependency is main again (no `branch`; `Cargo.lock` pins 999fe5ea): #368 merged as 57a39d01,
   `ph/service-readiness` merged as matsim-vsp/matsim-rust#369 (999fe5ea), both with the user's go. The tree of
   999fe5ea is identical to 960d35cd. Cluster repo at 539502f, binary `42d7c6742cbd` (built 2026-12-14).
+  Since 2026-12-17 `Cargo.lock` pins main 4f18882f: #370 (`transit.delay_recovery`, default `None`: vehicles do not
+  recover delays at stops; the local pt-delay runs used its branch `ph/no-delay-recovery`) and #371 (span
+  `write_experienced_plans`). Not built on the cluster yet; the binary there is still `7108a8da3ec6`.
 - matsim-berlin on the cluster (`~/scratch/iterations-rust/matsim-berlin`): branch `ph/v7.1.1-dsim` at bd866a13 since
   2026-11-10, jar `matsim-berlin-7.1-SNAPSHOT-v7.1.1-3-gbd866a1.jar` (MATSim 2027.0-PR5260, `--scoring-config`,
   `TripsAndLegsCsvWriter`), built by the user with `./mvnw clean package -DskipTests`. The older jar of ff27314
@@ -853,8 +856,8 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
         - **Changed:**
           - `steady` drops iteration 0 and the last iteration of each run.
           - rust runs without `TRIPS_JAR` write no experienced plans (`run-sim.sh`, `run-routing.sh`).
-          - matsim-rust writes them in a span of its own, `write_experienced_plans`; branch
-            `ph/experienced-plans-span`, not merged yet.
+          - matsim-rust writes them in a span of its own, `write_experienced_plans` (matsim-vsp/matsim-rust#371,
+            main 4f18882f).
       - **Partitioning method decided (2026-12-17, with the user): metis-minconn-const for all later runs.**
         - **Speed:** RTR of bisect-alternating / metis-minconn-const, geometric mean over 1/3/10pct and 16-192
           partitions: rust teleported 1.005, with global sync 1.024, schedule 1.017; DSim teleported 1.009.
@@ -1106,7 +1109,7 @@ Always:
   - **Why changed:** With it, plot 2 showed rust slower than DSim at 0 % and one partition (0.45 s against 0.14 s),
     although its loop is four times as fast (0.034 s, RTR 3.84M against 0.93M). The user wants the loop for both
     engines.
-  - **`other` of rust:** that setup, and from matsim-rust `ph/experienced-plans-span` on also
+  - **`other` of rust:** that setup, and from matsim-rust 4f18882f (#371) on also
     `write_experienced_plans`.
 - `other` of DSim (from the logfile timestamps): setup of the mobsim before the loop (PersonPrepareForSim, one LP per
   partition created anew every iteration) and teardown plus after-mobsim listeners, growing with the partitions (about

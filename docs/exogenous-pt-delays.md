@@ -254,6 +254,25 @@ Ereignisse eingestellt. Liegen zwei vergleichbare Schwellen vor, kann auch $\mu$
 der simulierten Quoten angepasst werden. Ein- und Zwei-Minuten-Quoten und Taktlücken
 zeigen, wie sich die Varianten darüber hinaus unterscheiden.
 
+#### Daten und Zielwerte für Berlin (2026-12-15)
+
+Die Quellen, ihre Definitionen und die Zielwerte je Linie stehen in `input/pt-delays/README.md` (erzeugt von
+`src/main/python/scripts/pt_punctuality.py`). Kurz:
+
+- Es gibt nur Pünktlichkeitsquoten je Linie und Monat, keine Verteilungen. S-Bahn 2024 (Ankünfte, bis 3:59 min
+  pünktlich), BVG 2024 (Abfahrten, bis 210 s verspätet pünktlich), Regionalverkehr 2025 (Ankünfte, bis 4:59 min).
+- Vom Nutzer entschieden: alle Verkehrsmittel (S, U, Tram, Bus, Regio); ein gemeinsames μ ≈ 181 s aus den beiden
+  S-Bahn-Quoten 2024, kalibriert wird nur $p_L$; Linien mit $p_L>1$ werden zunächst nur markiert; die
+  Ankunftsverschiebung von 30 s bleibt an.
+- Die Simulation baut Verspätung an jedem Halt um den Puffer zwischen Ankunft und Abfahrt ab (30 s Verschiebung,
+  bei der S-Bahn zusätzlich etwa 30 s Aufenthalt im Fahrplan). Die analytische Kalibrierung oben überschätzt die
+  Quoten daher.
+- Entschieden am 2026-12-16: Fahrzeuge bauen Verspätung nicht mehr ab (matsim-rust `transit.delay_recovery`,
+  Default `None`, matsim-vsp/matsim-rust#370). Damit gilt die Annahme des Papers auch in der Simulation; p̂_L aus
+  der Formel (mit der Ankunftsverschiebung) trifft die Zielwerte ohne Kalibrierschleife, die Abweichungen einzelner
+  Linien sind Rauschen der Ziehungen. Linien mit p̂ > 1 (vor allem Regio) bleiben unter dem Ziel. Details in
+  `input/pt-delays/README.md`.
+
 #### Umsetzung in M1 (2026-11-26)
 
 Vom Nutzer am 2026-11-26 entschieden und in matsim-rust umgesetzt: PR
