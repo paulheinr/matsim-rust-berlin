@@ -30,3 +30,6 @@ parallel-qsim-berlin*jar
 # macOS Finder and Python bytecode
 .DS_Store
 __pycache__/
+
+# IntelliJ module file (local IDE settings)
+*.iml
