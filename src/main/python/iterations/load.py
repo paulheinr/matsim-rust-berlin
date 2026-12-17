@@ -15,10 +15,16 @@ Phases (wall time per iteration, all with millisecond resolution or better):
     other       the rest of the iteration: iteration wall time - mobsim - scoring - replanning (rust: from the
                 start of this replanning to the start of the next one, DSim: ITERATION BEGINS -> ENDS).
 
-Iteration 0 has no replanning and includes the setup, so `steady` (iterations 1..8) excludes it. Iteration 9 has no
-complete wall time in rust, because nothing follows it.
+`steady` keeps the iterations from 1 to the second to last of each run (1..8 of 10 iterations, only 1 of 3):
+- **Iteration 0:** It has no replanning, includes the setup, and writes the plans.
+- **The last iteration:** It writes the plans, and in rust it has no complete wall time, because nothing follows it.
+- **Plan writing in rust:** Up to matsim-rust 1746d6af, rust wrote the experienced plans within
+  `run_scoring_phase`, so its scoring includes that writing in both iterations (10pct on the pt configs: about
+  60 s in iteration 0 and 110 s in the last, against 1 s of scoring).
 
-With `run_mobsim_phase`, the phases of rust follow each other without gaps, so `other` is close to 0 there.
+With `run_mobsim_phase`, the phases of rust follow each other without gaps, so `other` is close to 0 there, except in
+the iterations that write plans. After matsim-rust 1746d6af, the experienced plans are written in a span of their own,
+`write_experienced_plans`, which counts as `other`.
 
 The real-time ratio is simulated seconds / seconds of the simulation loop. rust: (end_time - start_time) of
 output_config.yml / span `simulation::run` of rank 0 (all ranks are synchronized every time step). DSim: the ratio it
@@ -44,7 +50,6 @@ GSYNC_EXPERIMENTS = ["scaling-v6-gsync", "dsim-scaling-minconn"]
 RUN_KEYS = ["experiment", "setting", "run_id", "engine", "pct", "parts", "method", "scoring", "events", "global_sync",
             "rep"]
 PHASES = ["mobsim", "scoring", "replanning", "other"]
-STEADY = range(1, 9)
 
 _DSIM_MARKERS = {
     "begin": re.compile(r"### ITERATION (\d+) BEGINS"),
@@ -203,7 +208,9 @@ def to_long(rows: list[dict]) -> pd.DataFrame:
 
 
 def steady(phases: pd.DataFrame) -> pd.DataFrame:
-    return phases[phases["iteration"].isin(STEADY)]
+    """The iterations from 1 to the second to last of each run, without the plan output (see the module docstring)."""
+    last = phases.groupby(["experiment", "run_id"])["iteration"].transform("max")
+    return phases[(phases["iteration"] > 0) & (phases["iteration"] < last)]
 
 
 def rtr_summary(phases: pd.DataFrame, iterations=range(1, 10)) -> pd.DataFrame:
