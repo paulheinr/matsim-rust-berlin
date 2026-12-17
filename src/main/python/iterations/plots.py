@@ -24,8 +24,8 @@ GRID = "#e6e5e1"
 # Shades of one hue were too close to tell 1, 3 and 10 % apart. Plots label the pct directly at the lines as well.
 PCT_COLORS = {0: "#8a8984", 1: "#2a78d6", 3: "#eb6834", 10: "#1baf7a"}
 PHASE_COLORS = {"mobsim": "#2a78d6", "scoring": "#eb6834", "replanning": "#1baf7a", "other": "#eda100"}
-# Plot 2 leaves out other: in DSim it is the setup and teardown of the mobsim and the analyses at the end of an
-# iteration, in rust (with run_mobsim_phase) it is about 0.
+# Plot 2 leaves out other: the setup and teardown of the mobsim in both engines, and in DSim also the analyses at the
+# end of an iteration.
 TIMED_PHASES = ["mobsim", "scoring", "replanning"]
 # Engine colors (validated as pair), only where no pct or phase colors are in the same figure: the rust red is too
 # close to the orange of 3 % and of scoring. Line style and marker distinguish the engines everywhere.

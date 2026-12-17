@@ -5,10 +5,10 @@
 
 Phases (wall time per iteration, all with millisecond resolution or better):
 
-    mobsim      rust: span `run_mobsim_phase` of the controller, the whole mobsim phase including starting and stopping
-                the simulation processes (about 1 s more than the loop at 10 %). Runs before matsim-rust d41dba8 (e.g.
-                scaling) do not have it and use the loop `simulation::run` of rank 0 instead. DSim: the simulation
-                loop, from "Starting Simulation" to the "Real-time-ratio" line in the logfile.
+    mobsim      the simulation loop, as in the real-time ratio. rust: span `simulation::run` of rank 0. DSim: from
+                "Starting Simulation" to the "Real-time-ratio" line in the logfile. The setup and teardown of the
+                mobsim count as `other` in both (since 2026-12-17; before, rust took `run_mobsim_phase`, which
+                includes them: 0.3-0.45 s more than the loop at 0 %, up to 1.6 s with agents).
     scoring     rust: `run_scoring_phase`. DSim: scoring event -> all scoring listeners called.
     replanning  the replanning that prepares the plans of this iteration. rust logs it at the end of the previous
                 iteration (`run_replanning_phase` of iteration - 1), DSim at the beginning of this one.
@@ -22,9 +22,9 @@ Phases (wall time per iteration, all with millisecond resolution or better):
   `run_scoring_phase`, so its scoring includes that writing in both iterations (10pct on the pt configs: about
   60 s in iteration 0 and 110 s in the last, against 1 s of scoring).
 
-With `run_mobsim_phase`, the phases of rust follow each other without gaps, so `other` is close to 0 there, except in
-the iterations that write plans. After matsim-rust 1746d6af, the experienced plans are written in a span of their own,
-`write_experienced_plans`, which counts as `other`.
+`other` of rust is mostly the part of the controller span `run_mobsim_phase` outside the loop: `prepare_for_mobsim`,
+`split_for_mobsim`, building the partitions and collecting the agents. After matsim-rust 1746d6af, the experienced
+plans are written in a span of their own, `write_experienced_plans`, which also counts as `other`.
 
 The real-time ratio is simulated seconds / seconds of the simulation loop. rust: (end_time - start_time) of
 output_config.yml / span `simulation::run` of rank 0 (all ranks are synchronized every time step). DSim: the ratio it
@@ -130,8 +130,6 @@ def rust_phases(output: Path) -> pd.DataFrame:
     simulated = simulated_seconds(output / "output_config.yml")
 
     loop = mobsim[mobsim["func_name"] == "run"].set_index("iteration")["duration_ns"] / 1e9
-    phase = controller[controller["func_name"] == "run_mobsim_phase"].set_index("iteration")["duration_ns"] / 1e9
-    mobsim = phase if len(phase) else loop
     scoring = controller[controller["func_name"] == "run_scoring_phase"].set_index("iteration")
     replanning = controller[controller["func_name"] == "run_replanning_phase"].set_index("iteration")
     replanning_start = (replanning["timestamp"] - replanning["duration_ns"]) / 1e9
@@ -139,7 +137,7 @@ def rust_phases(output: Path) -> pd.DataFrame:
     rows = []
     for iteration in loop.index:
         row = {"iteration": iteration,
-               "mobsim": mobsim[iteration],
+               "mobsim": loop[iteration],
                "scoring": scoring["duration_ns"].get(iteration, 0) / 1e9}
         if iteration - 1 in replanning.index:
             row["replanning"] = replanning.at[iteration - 1, "duration_ns"] / 1e9
