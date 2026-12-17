@@ -11,7 +11,7 @@ where DSim drives the transit vehicles on the network (pt links) and the passeng
 of the variant schedule of partitioning (rust), whose ScheduleBasedTeleportation moves the vehicles from stop to stop
 by the schedule without the network: both simulate transit vehicles and passengers, with different models. Only the
 networks metis-minconn-const, chosen on 2026-12-17 for the later runs (the methods differ by about 2 % in phase 2),
-dsim.partitioning=none, pct 1/3/10 (rust schedule has no 0pct), partitions 1, 4, 16, 32, 64, 96, 128, 192. As
+dsim.partitioning=none, pct 1/3/10 (0pct added on 2026-12-17, see the last grid), partitions 1, 4, 16, 32, 64, 96, 128, 192. As
 dsim-partitioning: three iterations without replanning (fractionOfIterationsToDisableInnovation = 0), RTR the median
 of iterations 1-2, queue/FIFO, events off, two repetitions, the same jar. Unlike dsim-partitioning, ReRoute is
 replaced by SelectExpBeta, so that DSim does not build its routers in every iteration and the replanning phase is
@@ -40,6 +40,7 @@ config = "input/{version}/berlin-{version}-{pct}pct.pt.dsim.config.xml"
 # Those of dsim-partitioning: its longest runs took 2.6 / 6.0 / 19.9 min (1 / 3 / 10pct, one partition). With transit
 # vehicles, DSim's RTR at 96 partitions was 15-35 % lower in dsim-validation-it0 than teleported.
 [time_limit]
+"0" = "00:15:00"
 "1" = [[1, "00:25:00"], [192, "00:20:00"]]
 "3" = [[1, "00:45:00"], [4, "00:30:00"], [192, "00:20:00"]]
 "10" = [[1, "01:30:00"], [4, "01:00:00"], [16, "00:40:00"], [192, "00:30:00"]]
@@ -49,6 +50,18 @@ schedule = []
 
 [[grid]]
 pct = [1, 3, 10]
+parts = [1, 4, 16, 32, 64, 96, 128, 192]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [false]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = ["schedule"]
+
+# pct 0 (added 2026-12-17, only the missing runs are submitted): the 1pct pt config with the empty plans file, from
+# [pct.0] of the settings; only the transit vehicles are simulated.
+[[grid]]
+pct = [0]
 parts = [1, 4, 16, 32, 64, 96, 128, 192]
 method = ["metis-minconn-const"]
 scoring = [true]

@@ -34,6 +34,7 @@ ENGINES = {"rust": {"label": "Rust", "color": "#e34948", "linestyle": "-", "mark
 TITLE = {"fontsize": 9, "fontweight": "bold"}
 PARTS_TICKS = [1, 2, 4, 8, 16, 32, 64, 128, 192]
 NARROW_TICKS = [1, 2, 4, 8, 16, 32, 64, 192]  # 128 and 192 overlap in narrow panels
+FOUR_PANEL_TICKS = [1, 4, 16, 64, 192]  # 16, 32 and 64 overlap in the panels of a figure with four
 # Every figure names its experiments and library versions in small print below its lower right corner. Turn off for the
 # paper.
 SETTING_NOTE = True
@@ -163,8 +164,8 @@ def rtr_lines(ax, df: pd.DataFrame, label_parts: tuple = ()) -> list[tuple[float
     return labels
 
 
-def rtr_axes(ax, pct: int, ylabel: bool = True):
-    parts_axis(ax, ticks=NARROW_TICKS)
+def rtr_axes(ax, pct: int, ylabel: bool = True, ticks=NARROW_TICKS):
+    parts_axis(ax, ticks=ticks)
     log_y(ax, minor_grid=False)
     ax.margins(y=0.22)  # room for the labels
     ax.set_title(pct_label(pct), loc="left", **TITLE)
@@ -220,31 +221,59 @@ def rtr_no_agents(rtr: pd.DataFrame, engine_labels: dict | None = None) -> plt.F
     return fig
 
 
+# The panel of 0 % has its own y scale: tinted background and a gap to the panels with agents show that
+ZERO_PANEL_COLOR = "#f3f2ee"
+FOUR_PANEL_WIDTH = 8.5  # inches
+
+
 def rtr_vs_parts(rtr: pd.DataFrame, engine_labels: dict | None = None, no_agents: bool = True) -> plt.Figure:
-    """Plot 1b: real-time ratio over the number of partitions, one panel per pct with agents (rust with scoring, DSim),
-    all on the same y scale. The maximum of each line and the values at 1 partition are marked and labeled. no_agents
-    draws the lines of 0 % muted in every panel, as the upper limit; they do not change the y scale and leave the
-    panel where they are above it. engine_labels: see engine_legend."""
+    """Plot 1b: real-time ratio over the number of partitions, one panel per pct (rust with scoring, DSim). The first
+    panel is 0 % (no agents) with its own y scale, marked by a tinted background and a gap; the panels with agents
+    (1/3/10 %) share one y scale. The maximum of each line and the values at 1 partition (at the most partitions for
+    0 %) are marked and labeled. no_agents also draws the lines of 0 % muted in the panels with agents, as the upper
+    limit; they do not change the y scale and leave the panel where they are above it. Without data for 0 %, the
+    figure has only the panels with agents. engine_labels: see engine_legend."""
     selected = rtr[rtr["scoring"] & ~rtr["events"]]
     df = selected[selected["pct"] > 0]
-    zero = selected[selected["pct"] == 0] if no_agents else selected.iloc[:0]
+    zero = selected[selected["pct"] == 0]
     pcts = sorted(df["pct"].unique())
+    offset = 0 if zero.empty else 1  # index of the first panel with agents
     with plt.rc_context(STYLE):
-        fig, axes = plt.subplots(1, len(pcts), figsize=(FULL_WIDTH, 2.6), sharex=True, sharey=True, squeeze=False)
+        if offset:
+            fig = plt.figure(figsize=(FOUR_PANEL_WIDTH, 2.6))
+            grid = fig.add_gridspec(1, len(pcts) + 2, width_ratios=[1, 0.25] + [1] * len(pcts), wspace=0.12,
+                                   left=0.065, right=0.995, bottom=0.2, top=0.88)
+            ax0 = fig.add_subplot(grid[0, 0])
+            agents = [fig.add_subplot(grid[0, i + 2], sharex=ax0) for i in range(len(pcts))]
+            ax0.set_facecolor(ZERO_PANEL_COLOR)
+        else:
+            fig, axes = plt.subplots(1, len(pcts), figsize=(FULL_WIDTH, 2.6), sharex=True, squeeze=False)
+            agents = list(axes.flat)
+        for ax in agents[1:]:
+            ax.sharey(agents[0])
+        ticks = FOUR_PANEL_TICKS if offset else NARROW_TICKS
         labels = {}
-        for i, (ax, pct) in enumerate(zip(axes.flat, pcts)):
+        if offset:
+            labels[ax0] = rtr_lines(ax0, zero, label_parts=(zero["parts"].max(),))
+            rtr_axes(ax0, 0, ticks=ticks)
+        for i, (ax, pct) in enumerate(zip(agents, pcts)):
             labels[ax] = rtr_lines(ax, df[df["pct"] == pct], label_parts=(1,))
-            rtr_axes(ax, pct, ylabel=i == 0)
-        axes[0, 0].set_xlim(right=380)  # room to center the labels of maxima at 192 partitions (x is shared)
-        if not zero.empty:
-            axes[0, 0].set_ylim(axes[0, 0].get_ylim())  # fix the scale of the data with agents (y is shared)
-            for ax in axes.flat:
+            rtr_axes(ax, pct, ylabel=i == 0, ticks=ticks)
+            if i > 0:
+                ax.tick_params(labelleft=False)
+        (ax0 if offset else agents[0]).set_xlim(right=380)  # room to center the labels of maxima at 192 partitions
+        if no_agents and offset:
+            agents[0].set_ylim(agents[0].get_ylim())  # fix the scale of the data with agents (y is shared)
+            for ax in agents:
                 no_agents_lines(ax, zero)
-        engine_legend(fig, engine_labels, no_agents=not zero.empty)
-        fig.tight_layout(w_pad=1.5)
+        engine_legend(fig, engine_labels, no_agents=no_agents and bool(offset))
+        if not offset:
+            fig.tight_layout(w_pad=1.5)
+        else:
+            fig.canvas.draw()
         for ax, points in labels.items():
             label_points(ax, points)
-        setting_note(fig, df)
+        setting_note(fig, selected)
     return fig
 
 

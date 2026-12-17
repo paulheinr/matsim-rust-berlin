@@ -11,7 +11,8 @@ config (calibrated plans, it0) on metis-minconn-const, bisect-x and bisect-alter
 bisection along x and with alternating axes, input/partitioning/bisect-*.yml, shared-svn r40562).
 - pt teleported (transit.simulation=Teleported, no transit vehicles): global sync off and on, pct 0/1/3/10.
 - pt with transit vehicles (ScheduleBasedTeleportation, as in the config): global sync on (required: the vehicles jump
-  between partitions that are no neighbors), pct 1/3/10.
+  between partitions that are no neighbors), pct 1/3/10; pct 0 (empty population, only the transit vehicles) added on
+  2026-12-17 on metis-minconn-const only, for the figure rtr_vs_parts_schedule.
 Partitions 1, 4, 16, 32, 64, 96, 128, 192; one partition only on metis-minconn-const (the same network for all
 methods). Three iterations without replanning (fraction_of_iterations_to_disable_innovation = 0, so every iteration
 simulates the same it0 plans); RTR is the median of iterations 1-2, because iteration 0 is 10-30 % slower at many
@@ -74,6 +75,18 @@ variant = ["schedule"]
 [[grid]]
 pct = [1, 3, 10]
 parts = [1]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [false]
+global_sync = [true]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = ["schedule"]
+
+# pct 0 with transit vehicles (added 2026-12-17, only the missing runs are submitted), metis-minconn-const only
+[[grid]]
+pct = [0]
+parts = [1, 4, 16, 32, 64, 96, 128, 192]
 method = ["metis-minconn-const"]
 scoring = [true]
 events = [false]
