@@ -931,6 +931,8 @@ The details are in [README.md](README.md).
 - rust without `TRIPS_JAR` (since 2026-12-16): `run-sim.sh` and `run-routing.sh` pass
   `--set scoring.write_experienced_plans=false` before `EXTRA_ARGS`, because only the trips writer reads the
   experienced plans. An experiment that needs them sets `scoring.write_experienced_plans=true` in its `extra_args`.
+  On Lise since 2026-12-17 (cluster repo pulled to 501c977 with the user's go; binary still `7108a8da3ec6`, whose
+  matsim-rust 999fe5ea knows the override).
 - DSim `runtimes-*/tasks.csv` (about 23 MB per run) is not fetched by default. Add it with `extra_files` in `[fetch]`
   only if the user wants it in svn.
 
