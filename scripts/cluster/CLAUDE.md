@@ -898,6 +898,27 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
         - Submitted on 2026-12-17 with the user's go (cluster repo at b661e9b, jar c23368b): dsim-partitioning-v2
           jobs 9771729-9771792, dsim-partitioning-schedule jobs 9771793-9771840, output in
           `output/experiments/submit-dsim-partitioning-{v2,schedule}.log`.
+        - All 112 completed (exit 0) in 4.8 and 5.2 node hours (longest runs 18.5 and 21.7 min). Fetched to runs-svn
+          on 2026-12-17 (21 MB each) and committed in r7061.
+        - **Figures:** `uv run --group analysis python -m iterations.phase2` in `src/main/python` writes the phase-2
+          figures on metis-minconn-const (rust from partitioning, DSim from these two) to
+          `plots/iterations-vs-dsim/phase2/metis-minconn-const/`, also `rtr_vs_parts_schedule` with DSim.
+        - **Replanning fixed:** no `[PlanRouter] starting` in any log. DSim's replanning no longer grows with the
+          partitions: 0pct 1-2 ms, 1pct 0.04-0.05 s, 3pct 0.09-0.12 s, 10pct 0.24-0.30 s (before up to 1.9, 1.7 and
+          2.5 s at 192). rust: 1pct 0.04-0.09 s, 3pct 0.09-0.15 s, 10pct 0.27-0.79 s.
+        - **RTR of v2 against the old metis runs:** 0.97-1.06 mostly, 0.84 and 0.90 at 1pct with 4 and 64
+          partitions, so the switch does not change the mobsim (run-to-run noise).
+        - **DSim with transit vehicles on the network:** RTR 0.62-0.86 of pt teleported from 4 partitions on (1pct
+          with 1 partition 0.46). Maxima 10.8k (1pct, 96), 7.20k (3pct, 96), 4.17k (10pct, 96-192).
+        - **rust schedule against DSim with transit vehicles:**
+          - From 16 partitions on, rust is 1.7-4.3 times as fast. Maxima against maxima: 41.6k / 10.8k = 3.9,
+            28.6k / 7.20k = 4.0, 12.9k / 4.17k = 3.1.
+          - Below about 6 partitions, DSim is faster: rust / DSim is 0.13 / 0.26 / 0.55 at 1 partition and
+            0.46 / 0.67 / 1.01 at 4 (1/3/10pct).
+          - The cause is the known slowness of rust schedule at few partitions (1 partition: 430 against 7.4k
+            teleported at 1pct, about 2-3 ms more per step), not explained yet.
+        - **rust teleported (without global sync) against DSim v2:** 1.0 at 1 partition, up to 5.6 (1pct, 64), 4.5
+          (3pct, 96) and 3.9 (10pct, 128).
     - Inodes before phase 2 (2026-12-14, with the user's approval; before 192.8k of 250k): deleted the per-rank logs
       `log_process_<rank>.txt` (except `controller` and `0`) of all 19 finished experiments in `output/experiments`
       (23,730 files; scaling-v6 5,222, scaling-v6-gsync 2,984, mobsim-e 2,286, ...). Phase 2 adds about 35k of them
