@@ -70,6 +70,10 @@ struct Args {
     /// transfer, with the information delay of --information-delay. Not with --no-versions.
     #[arg(long, requires = "interval", conflicts_with = "no_versions")]
     in_vehicle_rerouting: bool,
+    /// With --in-vehicle-rerouting: passengers ask at least --interval + --information-delay before their arrival at
+    /// the transfer stop, i.e. before the snapshot of their request exists, instead of at least --information-delay.
+    #[arg(long, requires = "in_vehicle_rerouting")]
+    in_vehicle_before_snapshot: bool,
     /// Agents who will arrive at their next activity only after its wake-up (planned end minus the horizon) ask for
     /// the trip after it already when they leave the activity before. They take the answer if they actually depart
     /// at most this many seconds after or before the predicted departure (before it at most --information-delay,
@@ -231,6 +235,7 @@ fn main() {
             interval: Duration::from_secs(args.interval.unwrap()),
             information_delay: Duration::from_secs(args.information_delay.unwrap()),
             in_vehicle_rerouting: args.in_vehicle_rerouting,
+            in_vehicle_before_snapshot: args.in_vehicle_before_snapshot,
         });
         let early_requests = args.early_requests.map(|tolerance| EarlyRequests {
             tolerance: Duration::from_secs(tolerance),
@@ -262,6 +267,7 @@ struct TimetableTiming {
     interval: Duration,
     information_delay: Duration,
     in_vehicle_rerouting: bool,
+    in_vehicle_before_snapshot: bool,
 }
 
 /// Connects the controller to the external pt routers at `addresses`, as matsim-rust's `local_qsim_routing` does: one
@@ -313,6 +319,7 @@ fn with_external_routers(
             let agent_source = PreplanningHorizonAgentSource {
                 in_vehicle_rerouting: timing.in_vehicle_rerouting.then_some(InVehicleRerouting {
                     information_delay: timing.information_delay,
+                    snapshot_interval: timing.in_vehicle_before_snapshot.then_some(timing.interval),
                 }),
                 early_requests,
             };
@@ -537,9 +544,9 @@ fn add_preplanning_horizon(scenario: &mut Scenario, horizon: u32) {
 }
 
 /// Moves the arrival offset of every stop but the first of each route of `schedule` `shift` earlier, but not earlier
-/// than the departure offset of the previous stop (as given in the schedule). A stop without arrival offset gets one,
-/// shifted from its departure offset. The router of later iterations sees the shifted arrivals too (Java's
-/// SwissRailRaptor routes on the original schedule).
+/// than the departure offset of the previous stop (as given in the schedule) and never later than it was. A stop
+/// without arrival offset gets one, shifted from its departure offset. The router of later iterations sees the shifted
+/// arrivals too (Java's SwissRailRaptor routes on the original schedule).
 fn shift_arrival_offsets(schedule: &mut TransitSchedule, shift: Duration) {
     let (mut shifted, mut clamped) = (0usize, 0usize);
     for stops in schedule.route_stops_mut() {
@@ -568,7 +575,10 @@ fn shift_stops(stops: &mut [TransitRouteStop], shift: Duration) -> (usize, usize
         if let Some(previous) = previous_departure {
             let mut new_arrival = arrival.saturating_sub(shift);
             if new_arrival < previous {
-                new_arrival = previous;
+                // Never later than in the schedule: in a schedule whose previous stop departs after
+                // the arrival here (bus routes of Berlin v7.1 after a long halt), the previous
+                // departure would put the arrival after the departure here.
+                new_arrival = previous.min(arrival);
                 clamped += 1;
             }
             stop.arrival_offset = Some(new_arrival);
@@ -622,6 +632,28 @@ mod tests {
             departures,
             vec![Some(0), Some(300), Some(360), Some(480), None]
         );
+    }
+
+    /// The schedule arrives at the third stop before it departs from the second: the arrival is not moved, since the
+    /// previous departure would put it after the departure there.
+    #[test]
+    fn does_not_move_an_arrival_later() {
+        let mut stops = vec![
+            stop(Some(0), Some(0)),
+            stop(Some(510), Some(630)),
+            stop(Some(600), Some(600)),
+        ];
+        assert_eq!(shift_stops(&mut stops, Duration::from_secs(30)), (2, 1));
+        let offsets: Vec<_> = stops
+            .iter()
+            .map(|s| {
+                (
+                    s.arrival_offset.unwrap().as_secs(),
+                    s.departure_offset.unwrap().as_secs(),
+                )
+            })
+            .collect();
+        assert_eq!(offsets, vec![(0, 0), (480, 630), (600, 600)]);
     }
 
     #[test]
