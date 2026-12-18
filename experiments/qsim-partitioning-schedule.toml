@@ -1,0 +1,57 @@
+# Phase 2, MATSim's QSim with transit vehicles on the network, the reference of dsim-partitioning-schedule (DSim) and of
+# the variant schedule of partitioning (rust). Asked for by the user on 2026-12-17.
+#
+#   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-pt-qsim.toml submit experiments/qsim-partitioning-schedule.toml --dry-run
+
+comment = """
+Phase 2, QSim with transit vehicles: the pt configs berlin-v7.1-<pct>pct.pt.dsim.config.xml (transit.useTransit=true)
+and the jar of dsim-partitioning-schedule, run with controller.mobsim=qsim (settings cluster-pt-qsim.toml). QSim's
+TransitQSimEngine drives the transit vehicles on the network (pt links), as DSim does, so this is the single-process
+reference of dsim-partitioning-schedule. QSim has no partitions: parts is qsim.numberOfThreads (and
+global.numberOfThreads, the replanning threads, as for DSim); the network metis-minconn-const.<parts> only keeps the run
+ids of the other experiments, QSim ignores its partition attributes. Threads 1, 2, 4, 8, 16, 32, 64: QSim spreads the
+nodes evenly over its threads, and all threads meet at a barrier in every time step, so it is not expected to scale
+beyond 64. The calibrated runs use 12, for which there is no network.
+
+As dsim-partitioning-schedule: three iterations without replanning (fractionOfIterationsToDisableInnovation = 0), RTR
+the median of iterations 1-2, ReRoute replaced by SelectExpBeta, queue/FIFO, events off, two repetitions, pct 0/1/3/10.
+In addition qsim.simEndtimeInterpretation = onlyUseEndtime: by default, QSim stops when no agent is left, at 0pct after
+the last transit vehicle; with it, every run simulates up to qsim.endTime (36:00), as rust does (not checked for DSim).
+"""
+
+iterations = 3
+repetitions = 2
+# The arguments of dsim-partitioning-schedule (no new plans, no routers built in the replanning), plus the end time.
+extra_args = [
+    "--config:replanning.fractionOfIterationsToDisableInnovation=0",
+    "--config:replanning.strategysettings[subpopulation=person].strategyName=SelectExpBeta",
+    "--config:replanning.strategysettings[subpopulation=freight].strategyName=SelectExpBeta",
+    "--config:replanning.strategysettings[subpopulation=goodsTraffic].strategyName=SelectExpBeta",
+    "--config:replanning.strategysettings[subpopulation=commercialPersonTraffic].strategyName=SelectExpBeta",
+    "--config:replanning.strategysettings[subpopulation=commercialPersonTraffic_service].strategyName=SelectExpBeta",
+    "--config:qsim.simEndtimeInterpretation=onlyUseEndtime",
+]
+
+# The config of the settings (pt simulated by QSim), written out for clarity.
+config = "input/{version}/berlin-{version}-{pct}pct.pt.dsim.config.xml"
+
+# qsim-validation-it0 (12 threads, queue/FIFO, one iteration): mobsim 33 / 69 / 179 s, whole run 2.5 / 3.5 / 6 min at
+# 1 / 3 / 10pct. With one thread, the mobsim may take 3-5 times as long; three iterations plus setup and scoring.
+[time_limit]
+"0" = "00:20:00"
+"1" = [[1, "00:40:00"], [4, "00:30:00"], [64, "00:20:00"]]
+"3" = [[1, "01:15:00"], [4, "00:45:00"], [64, "00:30:00"]]
+"10" = [[1, "03:00:00"], [4, "01:45:00"], [64, "01:00:00"]]
+
+[variants]
+schedule = []
+
+[[grid]]
+pct = [0, 1, 3, 10]
+parts = [1, 2, 4, 8, 16, 32, 64]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [false]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = ["schedule"]

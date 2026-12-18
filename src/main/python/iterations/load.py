@@ -1,4 +1,4 @@
-"""Loads the profiling experiments of iterations-vs-dsim-2026 (rust and DSim) from the runs-svn working copy.
+"""Loads the profiling experiments of iterations-vs-dsim-2026 (rust, DSim and QSim) from the runs-svn working copy.
 
     runs = load_runs()          # one row per run: engine, the grid keys (pct, ..., global_sync), rep, Slurm state
     phases = load_phases(runs)  # one row per run, iteration and phase: wall time in seconds
@@ -6,14 +6,16 @@
 Phases (wall time per iteration, all with millisecond resolution or better):
 
     mobsim      the simulation loop, as in the real-time ratio. rust: span `simulation::run` of rank 0. DSim: from
-                "Starting Simulation" to the "Real-time-ratio" line in the logfile. The setup and teardown of the
-                mobsim count as `other` in both (since 2026-12-17; before, rust took `run_mobsim_phase`, which
-                includes them: 0.3-0.45 s more than the loop at 0 %, up to 1.6 s with agents).
-    scoring     rust: `run_scoring_phase`. DSim: scoring event -> all scoring listeners called.
+                "Starting Simulation" to the "Real-time-ratio" line in the logfile. QSim: from the first to the last
+                hourly line "SIMULATION (NEW QSim) AT" (00:00:00 and 36:00:00, written before the step of that time).
+                The setup and teardown of the mobsim count as `other` in all (since 2026-12-17; before, rust took
+                `run_mobsim_phase`, which includes them: 0.3-0.45 s more than the loop at 0 %, up to 1.6 s with
+                agents).
+    scoring     rust: `run_scoring_phase`. DSim and QSim: scoring event -> all scoring listeners called.
     replanning  the replanning that prepares the plans of this iteration. rust logs it at the end of the previous
-                iteration (`run_replanning_phase` of iteration - 1), DSim at the beginning of this one.
+                iteration (`run_replanning_phase` of iteration - 1), DSim and QSim at the beginning of this one.
     other       the rest of the iteration: iteration wall time - mobsim - scoring - replanning (rust: from the
-                start of this replanning to the start of the next one, DSim: ITERATION BEGINS -> ENDS).
+                start of this replanning to the start of the next one, DSim and QSim: ITERATION BEGINS -> ENDS).
 
 `steady` keeps the iterations from 1 to the second to last of each run (1..8 of 10 iterations, only 1 of 3):
 - **Iteration 0:** It has no replanning, includes the setup, and writes the plans.
@@ -28,7 +30,9 @@ plans are written in a span of their own, `write_experienced_plans`, which also 
 
 The real-time ratio is simulated seconds / seconds of the simulation loop. rust: (end_time - start_time) of
 output_config.yml / span `simulation::run` of rank 0 (all ranks are synchronized every time step). DSim: the ratio it
-logs itself, measured over its simulation loop.
+logs itself, measured over its simulation loop. QSim: simT of its last hourly line / the seconds of the loop. QSim stops
+when no agent is left unless qsim.simEndtimeInterpretation = onlyUseEndtime (qsim-partitioning-schedule sets it), so
+that its loop spans the 36 h of rust.
 """
 import json
 import re
@@ -61,6 +65,9 @@ _DSIM_MARKERS = {
 }
 _DSIM_SIM_START = re.compile(r"Starting Simulation at")
 _DSIM_SIM_END = re.compile(r"Real-time-ratio: ([0-9.]+)")
+# QSim logs the controller markers of DSim (both run in MATSim's controller), but no real-time ratio: the loop is
+# measured between its hourly lines, which carry the simulated seconds since the start (simT).
+_QSIM_SIM_HOUR = re.compile(r"SIMULATION \(NEW QSim\) AT .* simT=([0-9.]+)s")
 
 
 def load_runs(root: Path = DATA_ROOT, experiments: list[str] = EXPERIMENTS) -> pd.DataFrame:
@@ -105,16 +112,17 @@ def setting(experiment_dir: Path) -> str:
 
 
 def engine(run_dir: Path) -> str:
-    """dsim if run.env sets ENGINE=dsim, otherwise rust."""
+    """dsim or qsim if run.env sets ENGINE to it, otherwise rust."""
     env = (run_dir / "run.env").read_text()
-    return "dsim" if re.search(r"^ENGINE=['\"]?dsim", env, re.MULTILINE) else "rust"
+    m = re.search(r"^ENGINE=['\"]?(dsim|qsim)\b", env, re.MULTILINE)
+    return m.group(1) if m else "rust"
 
 
 def load_phases(runs: pd.DataFrame) -> pd.DataFrame:
     """Wall time per run, iteration and phase in seconds, with the real-time ratio of the mobsim."""
     frames = []
     for run in runs.itertuples():
-        reader = rust_phases if run.engine == "rust" else dsim_phases
+        reader = {"rust": rust_phases, "dsim": dsim_phases, "qsim": qsim_phases}[run.engine]
         df = reader(run.path / "output")
         df.insert(0, "run_id", run.run_id)
         df.insert(0, "experiment", run.experiment)
@@ -184,6 +192,42 @@ def dsim_phases(output: Path) -> pd.DataFrame:
     rows = []
     for iteration, m in sorted(markers.items()):
         row = {"iteration": iteration, "mobsim": mobsim[iteration], "rtr": rtr[iteration],
+               "scoring": seconds(m, "scoring", "scoring_done")}
+        if "replanning_done" in m:
+            row["replanning"] = seconds(m, "starts_done", "replanning_done")
+            row["other"] = seconds(m, "begin", "end") - row["mobsim"] - row["scoring"] - row["replanning"]
+        rows.append(row)
+    return to_long(rows)
+
+
+def qsim_phases(output: Path) -> pd.DataFrame:
+    """As dsim_phases, but the loop is from the first to the last hourly line of the QSim in each iteration, and the
+    real-time ratio is the simulated time between them (simT of the last line) / their wall time."""
+    logfile = next(output.glob("*.logfile.log"))
+    markers, first, last, simulated = {}, {}, {}, {}
+    iteration = None
+    with open(logfile, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if "ITERATION" not in line and "[it." not in line and "NEW QSim" not in line:
+                continue
+            for name, pattern in _DSIM_MARKERS.items():
+                if m := pattern.search(line):
+                    iteration = int(m.group(1))
+                    markers.setdefault(iteration, {})[name] = timestamp(line)
+                    break
+            else:
+                if m := _QSIM_SIM_HOUR.search(line):
+                    first.setdefault(iteration, timestamp(line))
+                    last[iteration] = timestamp(line)
+                    simulated[iteration] = float(m.group(1))
+
+    def seconds(m, start, end):
+        return (m[end] - m[start]).total_seconds() if start in m and end in m else None
+
+    rows = []
+    for iteration, m in sorted(markers.items()):
+        loop = (last[iteration] - first[iteration]).total_seconds()
+        row = {"iteration": iteration, "mobsim": loop, "rtr": simulated[iteration] / loop,
                "scoring": seconds(m, "scoring", "scoring_done")}
         if "replanning_done" in m:
             row["replanning"] = seconds(m, "starts_done", "replanning_done")

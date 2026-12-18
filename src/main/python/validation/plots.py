@@ -29,10 +29,9 @@ from iterations.plots import save as _save
 
 OUT_DIR = Path(__file__).resolve().parents[1] / "jupyter-notebooks/plots/rust-vs-dsim-validation"
 
-# Engine styles: rust and DSim as in iterations.plots, plus QSim (only here, the scaling figures loop over their engines).
-# QSim is blue (categorical slot 1), which passes the palette validator against the red of rust and the violet of DSim.
-ENGINES = {**SCALING_ENGINES,
-           "qsim": {"label": "QSim (Java)", "color": "#2a78d6", "linestyle": (0, (1, 1.5)), "marker": "^"}}
+# Engine styles: those of iterations.plots (rust, DSim and, since 2026-12-17, QSim there too). QSim is blue (categorical
+# slot 1), which passes the palette validator against the red of rust and the violet of DSim.
+ENGINES = SCALING_ENGINES
 
 # Panel order of the modes (others follow alphabetically), and "all" for all trips
 MODES = ["car", "pt", "walk", "bike", "ride", "truck", "freight"]

@@ -261,8 +261,8 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
     `dsim-validation-it0`, into `plots/<a>_vs_<b>/`. `plots/index.html` (`python -m validation.report`, also
     rewritten by every `--experiment` run; the user wanted one document to scroll through all figures) shows all
     comparisons side by side per setting, with an agreement matrix on top. QSim is blue
-    `#2a78d6` in `validation.plots.ENGINES` (not in `iterations.plots.ENGINES`, whose loops would add it to the scaling
-    legends).
+    `#2a78d6`, since 2026-12-17 in `iterations.plots.ENGINES` (`validation.plots.ENGINES` is the same dict); the
+    scaling legends list only the engines in the data (`plots.present`).
   - Results with QSim (2026-11-12, car hours of the it0 runs with PassingQ, 1/3/10pct): calibrated MATSim run 29.1k /
     81.9k / 251k; QSim kinematicWaves 29.2k / 81.8k / 251k (reproduces the calibration), QSim queue 29.0k / 80.9k /
     245k; rust kinematicWaves 32.2k / 110k / 449k, DSim kinematicWaves 33.0k / 113k / 459k; rust queue 29.0k / 81.0k /
@@ -930,6 +930,18 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
             teleported at 1pct, about 2-3 ms more per step), not explained yet.
         - **rust teleported (without global sync) against DSim v2:** 1.0 at 1 partition, up to 5.6 (1pct, 64), 4.5
           (3pct, 96) and 3.9 (10pct, 128).
+      - **QSim with transit vehicles on the network (prepared 2026-12-17, the user asked for it; not submitted):**
+        - Settings `cluster-pt-qsim.toml` (jar and configs of `cluster-pt-dsim.toml`, `ENGINE = "qsim"`, 0pct block),
+          experiment `qsim-partitioning-schedule.toml`: the arguments of dsim-partitioning-schedule plus
+          `qsim.simEndtimeInterpretation=onlyUseEndtime` (otherwise QSim stops when no agent is left, at 0pct after
+          the last bus). Threads 1, 2, 4, 8, 16, 32, 64 (no network for 12), pct 0/1/3/10, two repetitions: 56 runs,
+          sum of the limits about 41 node hours.
+        - `run-sim.sh`: without `QSIM_THREADS`, `qsim.numberOfThreads` = NUM_PARTS (before: the value of the config).
+        - `load.qsim_phases`: loop from the first to the last hourly line "SIMULATION (NEW QSim) AT", RTR = simT of the
+          last line / that time; the controller markers as for DSim. On qsim-validation-it0 (12 threads, queue/FIFO):
+          RTR 3.90k / 1.89k / 726 at 1/3/10pct.
+        - `phase2.py` adds QSim to `rtr_vs_parts_schedule` and `phase_lines_schedule` once it is fetched (x axis
+          "Partitions (QSim: threads)").
     - Inodes before phase 2 (2026-12-14, with the user's approval; before 192.8k of 250k): deleted the per-rank logs
       `log_process_<rank>.txt` (except `controller` and `0`) of all 19 finished experiments in `output/experiments`
       (23,730 files; scaling-v6 5,222, scaling-v6-gsync 2,984, mobsim-e 2,286, ...). Phase 2 adds about 35k of them

@@ -6,13 +6,15 @@ One line per engine; the two repetitions of a setting are pooled (RTR: median of
 iteration 1 of both, see `load.steady`). The slices:
 - pt teleported: rust without global sync (partitioning) and DSim (dsim-partitioning-v2): rtr_no_agents, rtr_vs_parts,
   phase_lines, neighbors_vs_parts; the same with rust with global sync: rtr_no_agents_gsync, rtr_vs_parts_gsync.
-- pt with transit vehicles: rust with ScheduleBasedTeleportation and global sync (partitioning, variant schedule) and
-  DSim with the vehicles on the network (dsim-partitioning-schedule): rtr_vs_parts_schedule, phase_lines_schedule.
+- pt with transit vehicles: rust with ScheduleBasedTeleportation and global sync (partitioning, variant schedule),
+  DSim with the vehicles on the network (dsim-partitioning-schedule) and, once fetched, QSim with the vehicles on the
+  network (qsim-partitioning-schedule; its partitions are threads): rtr_vs_parts_schedule, phase_lines_schedule.
 
 dsim-partitioning-v2 replaces the metis-minconn-const runs of dsim-partitioning: ReRoute is replaced by SelectExpBeta
 there, so that DSim's replanning is the plan selection only, as in rust.
 """
 import argparse
+from pathlib import Path
 
 import matplotlib
 
@@ -26,17 +28,18 @@ from .partitions import load_neighbors  # noqa: E402
 from .plots import OUT_DIR, neighbors_vs_parts, phase_lines, rtr_no_agents, rtr_vs_parts, save  # noqa: E402
 
 METHOD = "metis-minconn-const"
-EXPERIMENTS = ["partitioning", "dsim-partitioning-v2", "dsim-partitioning-schedule"]
+EXPERIMENTS = ["partitioning", "dsim-partitioning-v2", "dsim-partitioning-schedule", "qsim-partitioning-schedule"]
 # engine -> (variant, global_sync); None: any (DSim has no global sync)
 SLICES = {
     "teleported": {"rust": ("teleported", False), "dsim": ("teleported", None)},
     "gsync": {"rust": ("teleported", True), "dsim": ("teleported", None)},
-    "schedule": {"rust": ("schedule", True), "dsim": ("schedule", None)},
+    "schedule": {"rust": ("schedule", True), "dsim": ("schedule", None), "qsim": ("schedule", None)},
 }
 LABELS = {
     "teleported": None,
     "gsync": {"rust": "Rust, global sync"},
-    "schedule": {"rust": "Rust, pt schedule, global sync", "dsim": "DSim (Java), pt on the network"},
+    "schedule": {"rust": "Rust, pt schedule, global sync", "dsim": "DSim (Java), pt on the network",
+                 "qsim": "QSim (Java), pt on the network"},
 }
 
 
@@ -72,9 +75,18 @@ def figures(runs: pd.DataFrame) -> dict[str, plt.Figure]:
         "neighbors_vs_parts": neighbors_vs_parts(load_neighbors(tel_runs), "neighbors_main_modes", references={}),
         "rtr_no_agents_gsync": rtr_no_agents(rtr_summary(gsync), LABELS["gsync"]),
         "rtr_vs_parts_gsync": rtr_vs_parts(rtr_summary(gsync), LABELS["gsync"]),
-        "rtr_vs_parts_schedule": rtr_vs_parts(rtr_summary(schedule), LABELS["schedule"]),
-        "phase_lines_schedule": phase_lines(phase_summary(schedule)),
+        "rtr_vs_parts_schedule": threads_label(rtr_vs_parts(rtr_summary(schedule), LABELS["schedule"]), schedule),
+        "phase_lines_schedule": threads_label(phase_lines(phase_summary(schedule)), schedule),
     }
+
+
+def threads_label(fig: plt.Figure, phases: pd.DataFrame) -> plt.Figure:
+    """With QSim in the data, the x axes say that its partitions are threads."""
+    if (phases["engine"] == "qsim").any():
+        for ax in fig.axes:
+            if ax.get_xlabel():
+                ax.set_xlabel("Partitions (QSim: threads)")
+    return fig
 
 
 def main():
@@ -83,10 +95,13 @@ def main():
     parser.add_argument("--out", default=OUT_DIR / "phase2" / METHOD, help="directory for the figures")
     args = parser.parse_args()
 
-    runs = load_runs(args.data, EXPERIMENTS)
+    experiments = [e for e in EXPERIMENTS if (Path(args.data) / e / "runs.csv").exists()]
+    if missing := sorted(set(EXPERIMENTS) - set(experiments)):
+        print(f"Not fetched, left out: {', '.join(missing)}")
+    runs = load_runs(args.data, experiments)
     runs = runs[runs["method"] == METHOD]
     for name, fig in figures(runs).items():
-        for path in save(fig, name, args.out):
+        for path in save(fig, name, Path(args.out)):
             print(f"Written {path}")
         plt.close(fig)
 

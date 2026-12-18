@@ -26,9 +26,10 @@
 # OpenBerlinDSimBenchmark), JAVA, JAVA_OPTS and RUN_ID (prefix of the output files).
 #
 # With ENGINE=qsim (set in cluster-validation-qsim.toml), the same jar and DSim config run with MATSim's QSim
-# (controller.mobsim=qsim) and QSIM_THREADS threads (qsim.numberOfThreads); TRAFFIC_DYNAMICS and LINK_DYNAMICS then set
-# qsim.* instead of dsim.*. NETWORK still works: QSim ignores the partition attributes, and --threads NUM_PARTS keeps
-# the partition check of OpenBerlinDSimBenchmark happy.
+# (controller.mobsim=qsim) and QSIM_THREADS threads (qsim.numberOfThreads; without QSIM_THREADS NUM_PARTS, so that the
+# partitions of a grid are the QSim threads); TRAFFIC_DYNAMICS and LINK_DYNAMICS then set qsim.* instead of dsim.*.
+# NETWORK still works: QSim ignores the partition attributes, and --threads NUM_PARTS keeps the partition check of
+# OpenBerlinDSimBenchmark happy.
 #
 # At the end, result.json is written into the run directory (also on failure, scancel and time limit). With TRIPS_JAR it
 # also has sim_end and sim_elapsed_s, the end and elapsed time of the simulation alone.
@@ -122,9 +123,7 @@ if [[ ${ENGINE:-rust} == dsim || ${ENGINE:-rust} == qsim ]]; then
     fi
     if [[ $ENGINE == qsim ]]; then
         CMD+=(--config:controller.mobsim=qsim)
-        if [[ -n ${QSIM_THREADS:-} ]]; then
-            CMD+=(--config:qsim.numberOfThreads="$QSIM_THREADS")
-        fi
+        CMD+=(--config:qsim.numberOfThreads="${QSIM_THREADS:-$NUM_PARTS}")
     fi
     if [[ -n ${TRAFFIC_DYNAMICS:-} ]]; then
         CMD+=(--config:"$ENGINE".trafficDynamics="$TRAFFIC_DYNAMICS")

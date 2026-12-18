@@ -29,8 +29,11 @@ PHASE_COLORS = {"mobsim": "#2a78d6", "scoring": "#eb6834", "replanning": "#1baf7
 TIMED_PHASES = ["mobsim", "scoring", "replanning"]
 # Engine colors (validated as pair), only where no pct or phase colors are in the same figure: the rust red is too
 # close to the orange of 3 % and of scoring. Line style and marker distinguish the engines everywhere.
+# QSim (since 2026-12-17) as in validation.plots: blue, which passes the validator against the red and the violet. Legends
+# list only the engines in the data, so the figures of rust and DSim alone are unchanged.
 ENGINES = {"rust": {"label": "Rust", "color": "#e34948", "linestyle": "-", "marker": "o"},
-           "dsim": {"label": "DSim (Java)", "color": "#4a3aa7", "linestyle": (0, (4, 2)), "marker": "s"}}
+           "dsim": {"label": "DSim (Java)", "color": "#4a3aa7", "linestyle": (0, (4, 2)), "marker": "s"},
+           "qsim": {"label": "QSim (Java)", "color": "#2a78d6", "linestyle": (0, (1, 1.5)), "marker": "^"}}
 TITLE = {"fontsize": 9, "fontweight": "bold"}
 PARTS_TICKS = [1, 2, 4, 8, 16, 32, 64, 128, 192]
 NARROW_TICKS = [1, 2, 4, 8, 16, 32, 64, 192]  # 128 and 192 overlap in narrow panels
@@ -180,15 +183,22 @@ def setting_note(fig, df: pd.DataFrame):
         fig.text(1.0, 0.0, ", ".join(sorted(df["setting"].unique())), ha="right", va="top", fontsize=5.5, color=MUTED)
 
 
-def engine_legend(fig, engine_labels: dict | None = None, no_agents: bool = False):
+def present(df: pd.DataFrame) -> dict:
+    """The styles of the engines in df, in the order of ENGINES."""
+    return {engine: s for engine, s in ENGINES.items() if engine in set(df["engine"])}
+
+
+def engine_legend(fig, engine_labels: dict | None = None, no_agents: bool = False, engines: dict | None = None):
     """Legend of the engines above the figure. engine_labels replaces the labels of single engines, e.g. of rust.
-    no_agents adds the muted lines of 0 % (see no_agents_lines)."""
+    no_agents adds the muted lines of 0 % (see no_agents_lines). engines: the styles to list (see present), default
+    all."""
     engine_labels = engine_labels or {}
+    engines = ENGINES if engines is None else engines
     handles = [Line2D([], [], color=s["color"], linestyle=s["linestyle"], marker=s["marker"],
-                      label=engine_labels.get(engine, s["label"])) for engine, s in ENGINES.items()]
+                      label=engine_labels.get(engine, s["label"])) for engine, s in engines.items()]
     if no_agents:
         handles += [Line2D([], [], color=s["color"], linestyle=s["linestyle"], **NO_AGENTS_STYLE,
-                           label=f"{engine_labels.get(engine, s['label'])}, 0 %") for engine, s in ENGINES.items()]
+                           label=f"{engine_labels.get(engine, s['label'])}, 0 %") for engine, s in engines.items()]
     fig.legend(handles=handles, ncols=len(handles), loc="lower center", bbox_to_anchor=(0.5, 1.0), handlelength=2.6)
 
 
@@ -214,7 +224,7 @@ def rtr_no_agents(rtr: pd.DataFrame, engine_labels: dict | None = None) -> plt.F
         labels = rtr_lines(ax, df, label_parts=(df["parts"].max(),))
         rtr_axes(ax, 0)
         ax.set_xlim(right=560)  # room for the labels right of the last values
-        engine_legend(fig, engine_labels)
+        engine_legend(fig, engine_labels, engines=present(df))
         fig.tight_layout()
         label_points(ax, labels)
         setting_note(fig, df)
@@ -266,7 +276,7 @@ def rtr_vs_parts(rtr: pd.DataFrame, engine_labels: dict | None = None, no_agents
             agents[0].set_ylim(agents[0].get_ylim())  # fix the scale of the data with agents (y is shared)
             for ax in agents:
                 no_agents_lines(ax, zero)
-        engine_legend(fig, engine_labels, no_agents=no_agents and bool(offset))
+        engine_legend(fig, engine_labels, no_agents=no_agents and bool(offset), engines=present(selected))
         if not offset:
             fig.tight_layout(w_pad=1.5)
         else:
@@ -303,7 +313,7 @@ def phase_lines(phases: pd.DataFrame) -> plt.Figure:
 
         handles = ([Line2D([], [], color=PHASE_COLORS[p], label=p.capitalize()) for p in TIMED_PHASES]
                    + [Line2D([], [], color=MUTED, linestyle=s["linestyle"], marker=s["marker"], label=s["label"])
-                      for s in ENGINES.values()])
+                      for s in present(df).values()])
         fig.legend(handles=handles, ncols=len(handles), loc="lower center", bbox_to_anchor=(0.5, 1.0),
                    handlelength=2.6)
         fig.tight_layout(w_pad=1.0)

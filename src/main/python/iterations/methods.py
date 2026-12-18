@@ -30,7 +30,7 @@ from matplotlib.lines import Line2D  # noqa: E402
 
 from .load import DATA_ROOT, load_phases, load_runs, setting  # noqa: E402
 from .plots import (ENGINES, FULL_WIDTH, MUTED, OUT_DIR, STYLE, TITLE, compact, label_points, log_y,  # noqa: E402
-                    parts_axis, pct_label, save)
+                    parts_axis, pct_label, present, save)
 
 # experiment -> (engine, methods taken from it)
 EXPERIMENTS = {"partitioning": ("rust", ["metis-minconn-const", "bisect-x", "bisect-alternating"]),
@@ -125,7 +125,7 @@ def rtr_by_method(rtr: pd.DataFrame, note: str | None = None) -> plt.Figure:
         labels = {}
         for i, (ax, pct) in enumerate(zip(axes, PCTS)):
             labels[ax] = []
-            for engine, style in ENGINES.items():
+            for engine, style in present(rtr).items():
                 data = rtr[(rtr["engine"] == engine) & (rtr["pct"] == pct)]
                 for method, ms in METHODS.items():
                     g = data[data["method"] == method].sort_values("parts")
@@ -146,7 +146,7 @@ def rtr_by_method(rtr: pd.DataFrame, note: str | None = None) -> plt.Figure:
 
         handles = [Line2D([], [], color=s["color"], linewidth=2, label=s["label"]) for s in METHODS.values()]
         handles += [Line2D([], [], color=MUTED, linestyle=s["linestyle"], marker=s["marker"], label=s["label"])
-                    for s in ENGINES.values()]
+                    for s in present(rtr).values()]
         fig.legend(handles=handles, ncols=len(handles), loc="lower center", bbox_to_anchor=(0.5, 1.0),
                    handlelength=2.6, columnspacing=1.2)
         fig.tight_layout(w_pad=1.5)
