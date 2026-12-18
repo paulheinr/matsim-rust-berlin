@@ -930,7 +930,11 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
             teleported at 1pct, about 2-3 ms more per step), not explained yet.
         - **rust teleported (without global sync) against DSim v2:** 1.0 at 1 partition, up to 5.6 (1pct, 64), 4.5
           (3pct, 96) and 3.9 (10pct, 128).
-      - **QSim with transit vehicles on the network (prepared 2026-12-17, the user asked for it; not submitted):**
+      - **QSim with transit vehicles on the network (prepared 2026-12-17, the user asked for it):**
+        - Submitted on 2026-12-18 with the user's go (cluster repo at 071ad4c, jar c23368b): jobs 9774932-9774987,
+          output in `output/experiments/submit-qsim-partitioning-schedule.log`. Before the pull, the cluster repo had
+          uncommitted copies of the 0pct grids and of `Cargo.lock` (970c8f74), identical to the pushed state; they
+          were checked out before `git pull`.
         - Settings `cluster-pt-qsim.toml` (jar and configs of `cluster-pt-dsim.toml`, `ENGINE = "qsim"`, 0pct block),
           experiment `qsim-partitioning-schedule.toml`: the arguments of dsim-partitioning-schedule plus
           `qsim.simEndtimeInterpretation=onlyUseEndtime` (otherwise QSim stops when no agent is left, at 0pct after
