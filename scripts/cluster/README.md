@@ -49,6 +49,11 @@ creates `.venv` on first use (`uv sync` does that explicitly).
   are in `params.json` (`extra_args` as the full list of the run, `variant` as its name). Without the key the run ids
   are the same as before; with it they get `_variant-<name>` after `_seed-<n>` (before `_r<rep>`), and `--only
   variant=<name>` works. Example: `experiments/archive/berlin-delays.toml`.
+- `routers` in a `[[grid]]` block (only with settings for `run-routing.sh`, see below) sets the routers of a run as
+  `"<nodes>x<threads>"`, e.g. `routers = ["1x1", "1x24", "8x24", "12x24"]`: the number of router nodes (the second
+  component of the job) and `ROUTER_THREADS`. Without the key, `[slurm] routers` and `ROUTER_THREADS` of the settings
+  apply and the run ids are the same as before; with it they end in `_routers-<nodes>x<threads>` (before `_r<rep>`),
+  and `--only routers=8x24` works. Example: `experiments/routers-pilot.toml`.
 - `comment = """..."""` at the top level is a free-text description (Markdown). Every submission writes it to
   `description.md` in the experiment directory, together with the binaries and commits of `build_info.json`. `fetch`
   copies it into runs-svn. The comments of earlier submissions remain in the copies `experiment.<timestamp>.toml`.
@@ -151,6 +156,7 @@ ROUTER_THREADS = 192                                # optional, default: the CPU
 ROUTER_MEMORY = "400g"                              # optional, maximum heap of a router
 WORKER_THREADS = 4                                  # optional: computational_setup.adapter_worker_threads
 ROUTER_ARGS = "--request-log"                       # optional: extra arguments of every router (here the request log)
+STOP_DELAY_LINES = "./input/pt-delays/stop-delay-lines.csv"  # optional: --stop-delay-lines, copied to stop-delay-lines/<sha12>/
 ```
 
 The jar is the one of this repository (`./mvnw package`, main class `org.matsim.routing.RoutingServer`). Another

@@ -33,14 +33,16 @@ from pathlib import Path, PurePosixPath
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO = SCRIPT_DIR.parents[1]
-GRID_KEYS = ("pct", "parts", "method", "scoring", "events", "global_sync", "traffic", "link", "seed", "variant")
+GRID_KEYS = ("pct", "parts", "method", "scoring", "events", "global_sync", "traffic", "link", "seed", "variant",
+             "routers")
 # Grid keys that a [[grid]] block may leave out, with their value then. Runs with the default have the same run id as
 # before the key was added. global_sync None passes nothing (the value of the config applies), true and false are
 # passed to rust explicitly; in run ids and params.json, None counts as false, as before.
-GRID_DEFAULTS = {"global_sync": [None], "traffic": [None], "link": [None], "seed": [None], "variant": [None]}
+GRID_DEFAULTS = {"global_sync": [None], "traffic": [None], "link": [None], "seed": [None], "variant": [None],
+                 "routers": [None]}
 # Grid keys whose default None passes nothing, so the value of the config applies. Only runs that set them have them
 # in params.json, and runs.csv only has their columns if a run sets them.
-OPTIONAL_KEYS = ("traffic", "link", "seed", "variant")
+OPTIONAL_KEYS = ("traffic", "link", "seed", "variant", "routers")
 # Allowed values of traffic and link in MATSim's spelling (DSim needs it, rust ignores the case) with their short form
 # in run ids. Both forms (in any case) are accepted in experiment definitions and by --only.
 TRAFFIC_DYNAMICS = {"queue": "queue", "kinematicWaves": "kw"}
@@ -51,7 +53,8 @@ EXPERIMENT_KEYS = {"name", "comment", "grid", "repetitions", "iterations", "time
                    "extra_args", "variants"}
 # run_env variables whose file is copied into <exp>/<directory>/<sha12>/ like the binary, so that rebuilding it does
 # not change queued jobs.
-SNAPSHOT_ENV = {"TRIPS_JAR": "trips-jar", "ROUTER_JAR": "router-jar", "ROUTER_CLASSPATH": "router-classpath"}
+SNAPSHOT_ENV = {"TRIPS_JAR": "trips-jar", "ROUTER_JAR": "router-jar", "ROUTER_CLASSPATH": "router-classpath",
+                "STOP_DELAY_LINES": "stop-delay-lines"}
 MANIFEST_FIELDS = ["run_id", "job_id", "submitted_at"]
 DESCRIPTION_FILE = "description.md"
 
@@ -81,6 +84,7 @@ class Run:
     link: str | None = None       # link dynamics, key of LINK_DYNAMICS
     seed: int | None = None       # random seed
     variant: str | None = None    # name of an argument set of [variants]
+    routers: str | None = None    # "<nodes>x<threads>" of the routers (run-routing.sh), None: as in the settings
 
     @property
     def run_id(self) -> str:
@@ -90,6 +94,7 @@ class Run:
             f"_link-{LINK_DYNAMICS[self.link]}" if self.link is not None else "",
             f"_seed-{self.seed}" if self.seed is not None else "",
             f"_variant-{self.variant}" if self.variant is not None else "",
+            f"_routers-{self.routers}" if self.routers is not None else "",
         ])
         return (f"{self.pct}pct_{self.method}_p{self.parts:03d}"
                 f"_score-{on_off(self.scoring)}_events-{on_off(self.events)}{optional}_r{self.rep}")
@@ -101,7 +106,7 @@ class Run:
     def sort_key(self) -> tuple:
         return (self.pct, self.method, self.parts, not self.scoring, self.events, bool(self.global_sync),
                 self.traffic or "", self.link or "", -1 if self.seed is None else self.seed, self.variant or "",
-                self.rep)
+                router_setup(self.routers) if self.routers is not None else (0, 0), self.rep)
 
 
 def on_off(value: bool) -> str:
@@ -221,9 +226,15 @@ def expand_runs(exp: dict) -> list[Run]:
 
 def grid_option(key: str, value, block: int, variant_names: set[str] = frozenset()):
     """Value of an optional grid key: None (not set), traffic and link in MATSim's spelling, seed as int, variant as a
-    name of [variants]."""
+    name of [variants], routers as "<nodes>x<threads>"."""
     if value is None:
         return None
+    if key == "routers":
+        try:
+            nodes, threads = router_setup(value)
+        except ValueError:
+            sys.exit(f"[[grid]] block {block + 1}: routers must be \"<nodes>x<threads>\" like \"8x24\", got {value!r}")
+        return f"{nodes}x{threads}"
     if key == "seed":
         if isinstance(value, bool) or not isinstance(value, int):
             sys.exit(f"[[grid]] block {block + 1}: seed must be an integer, got {value!r}")
@@ -238,6 +249,16 @@ def grid_option(key: str, value, block: int, variant_names: set[str] = frozenset
         if str(value).lower() in (name.lower(), short):
             return name
     sys.exit(f"[[grid]] block {block + 1}: {key} must be one of {list(names)}, got {value!r}")
+
+
+def router_setup(value) -> tuple[int, int]:
+    """Nodes and threads per node of the routers from "<nodes>x<threads>", e.g. "8x24". Raises ValueError otherwise."""
+    if not isinstance(value, str):
+        raise ValueError(value)
+    nodes, sep, threads = value.partition("x")
+    if not sep or not nodes.isdigit() or not threads.isdigit() or int(nodes) < 1 or int(threads) < 1:
+        raise ValueError(value)
+    return int(nodes), int(threads)
 
 
 def time_limit(exp: dict, settings: Settings, run: Run) -> str:
@@ -492,6 +513,8 @@ def submit(args):
     problems += [f"{key} {path} does not exist" for key, path in sorted(
         {(k, v) for pct in {r.pct for r in runs} for k, v in settings.extra_env(pct).items()
          if isinstance(v, Path) and not v.exists()})]
+    if any(r.routers is not None for r in runs) and "routers" not in settings.slurm:
+        problems.append("the grid key routers needs settings for run-routing.sh ([slurm] script and routers)")
     if settings.run_env.get("ENGINE") in ("dsim", "qsim") and any(r.global_sync is True for r in runs):
         problems.append("global_sync = true is only supported by rust")
     if problems:
@@ -571,6 +594,9 @@ def run_env(settings: Settings, run: Run, binary: Snapshot, env_snapshots: dict[
             env[variable] = getattr(run, key)
     for key, value in settings.extra_env(run.pct).items():
         env[key] = env_snapshots[value].target if key in SNAPSHOT_ENV and value in env_snapshots else value
+    if run.routers is not None:
+        # threads of every router; the number of router nodes is set in sbatch_command
+        env["ROUTER_THREADS"] = router_setup(run.routers)[1]
     if iters is not None:
         env["LAST_ITERATION"] = iters - 1
     lines = [f"{k}={shlex.quote(str(v))}\n" for k, v in env.items()]
@@ -612,7 +638,8 @@ def sbatch_command(settings: Settings, name: str, exp_dir: Path, run: Run, limit
         cmd += [f"--mail-user={settings.slurm['mail_user']}", f"--mail-type={settings.slurm.get('mail_type', 'FAIL')}"]
     if "routers" in settings.slurm:
         # heterogeneous job for run-routing.sh: component 0 the simulation on one node, component 1 one router per node
-        routers = int(settings.slurm["routers"])
+        # (the grid key routers replaces the number of the settings)
+        routers = router_setup(run.routers)[0] if run.routers is not None else int(settings.slurm["routers"])
         router_component = [f"--time={limit}", f"--nodes={routers}", f"--ntasks={routers}"]
         if "partition" in settings.slurm:
             router_component.insert(0, f"--partition={settings.slurm['partition']}")

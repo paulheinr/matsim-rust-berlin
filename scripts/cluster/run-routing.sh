@@ -19,15 +19,16 @@
 # Each router writes its output to <run_dir>/routers/<node>/.
 #
 # run.env has the variables of the rust runs of run-sim.sh (BIN, CONFIG, NUM_PARTS, SCORING_MODE, WRITE_EVENTS and
-# optionally NETWORK, LAST_ITERATION, TRAFFIC_DYNAMICS, LINK_DYNAMICS, SEED, PLANS, EXTRA_ARGS, TRIPS_JAR, JAVA,
-# JAVA_OPTS; as there, rust writes no experienced plans without TRIPS_JAR) and
+# optionally NETWORK, LAST_ITERATION, TRAFFIC_DYNAMICS, LINK_DYNAMICS, SEED, PLANS, STOP_DELAY_LINES, EXTRA_ARGS,
+# TRIPS_JAR, JAVA, JAVA_OPTS; as there, rust writes no experienced plans without TRIPS_JAR) and
 # - ROUTER_JAR, an executable jar (e.g. the jar of this repository, main class org.matsim.routing.RoutingServer), or
 #   ROUTER_CLASSPATH and ROUTER_CLASS for another main class. A router takes --config, --threads, --port and
 #   --output, opens its port only when it is ready and ends on Shutdown.
 # - ROUTER_CONFIG, the MATSim config of the routers.
-# - optionally ROUTER_THREADS (default: the CPUs of a router node), ROUTER_MEMORY (maximum heap of a router, e.g.
-#   400g), ROUTER_DOMAIN (appended to the node names in the addresses, default ib.hlrn.de, i.e. InfiniBand on Lise;
-#   empty: the node names alone), WORKER_THREADS (computational_setup.adapter_worker_threads: async worker threads of
+# - optionally ROUTER_THREADS (default: the CPUs of a router node; the grid key routers of cluster.py sets it and the
+#   number of router nodes per run), ROUTER_MEMORY (maximum heap of a router, e.g. 400g), ROUTER_DOMAIN (appended
+#   to the node names in the addresses, default ib.hlrn.de, i.e. InfiniBand on Lise; empty: the node names alone),
+#   WORKER_THREADS (computational_setup.adapter_worker_threads: async worker threads of
 #   the routing adapter of the simulation) and ROUTER_ARGS (a string of extra arguments of every router, split into
 #   words, e.g. --request-log).
 # The simulation also needs --interval and --information-delay (with --pretrip, the pt trips are routed that long
@@ -125,6 +126,9 @@ if [[ -n ${SEED:-} ]]; then
 fi
 if [[ -n ${WORKER_THREADS:-} ]]; then
     CMD+=(--set "computational_setup.adapter_worker_threads=$WORKER_THREADS")
+fi
+if [[ -n ${STOP_DELAY_LINES:-} ]]; then
+    CMD+=(--stop-delay-lines "$STOP_DELAY_LINES")
 fi
 # Only the trips writer needs the experienced plans. Before EXTRA_ARGS, which can switch them on again.
 if [[ -z ${TRIPS_JAR:-} ]]; then

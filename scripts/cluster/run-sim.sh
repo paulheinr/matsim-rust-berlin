@@ -13,8 +13,9 @@
 #
 # run.env defines BIN, CONFIG, NUM_PARTS, SCORING_MODE (enabled|disabled), WRITE_EVENTS (none|file) and
 # optionally NETWORK (pre-partitioned network), LAST_ITERATION (0-based, inclusive), TRAFFIC_DYNAMICS (queue |
-# kinematicWaves), LINK_DYNAMICS (FIFO | PassingQ), SEED (random seed), PLANS (population file) and EXTRA_ARGS (bash
-# array of additional arguments, appended last). Unset optional values leave the value of the config.
+# kinematicWaves), LINK_DYNAMICS (FIFO | PassingQ), SEED (random seed), PLANS (population file), STOP_DELAY_LINES
+# (rust: CSV of --stop-delay-lines, which also needs --stop-delay-mean and --stop-delay-seed in EXTRA_ARGS) and
+# EXTRA_ARGS (bash array of additional arguments, appended last). Unset optional values leave the value of the config.
 #
 # rust: with TRIPS_JAR (a matsim-berlin jar), MATSim's TripsAndLegsCsvWriter writes output_trips.csv.zst and
 # output_legs.csv.zst from the experienced plans after a successful simulation, in the same job. Without TRIPS_JAR,
@@ -158,6 +159,9 @@ else
     fi
     if [[ -n ${SEED:-} ]]; then
         CMD+=(--set "computational_setup.random_seed=$SEED")
+    fi
+    if [[ -n ${STOP_DELAY_LINES:-} ]]; then
+        CMD+=(--stop-delay-lines "$STOP_DELAY_LINES")
     fi
     # Only the trips writer needs the experienced plans. Before EXTRA_ARGS, which can switch them on again.
     if [[ -z ${TRIPS_JAR:-} ]]; then

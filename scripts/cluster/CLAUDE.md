@@ -54,6 +54,13 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
   Since 2026-12-17 `Cargo.lock` pins main 4f18882f: #370 (`transit.delay_recovery`, default `None`: vehicles do not
   recover delays at stops; the local pt-delay runs used its branch `ph/no-delay-recovery`) and #371 (span
   `write_experienced_plans`). Not built on the cluster yet; the binary there is still `7108a8da3ec6`.
+  Since 2026-12-19 `Cargo.lock` pins main 65dc1c93: #372 (transit engine with BTreeMaps), #373 (with
+  `delay_recovery = None` a vehicle never departs before its arrival; before, the base timetable and deltas of Berlin
+  bus routes whose previous stop departs after the arrival, e.g. route 515---9190_6 stop 6, broke the router contract
+  and the run hung) and #374 (`InVehicleRerouting::snapshot_interval`: option `--in-vehicle-before-snapshot` of
+  `berlin_iterations_v7`, passengers ask at least Δ + g before the transfer stop instead of g). The same commit
+  b51a844 makes `shift_stops` never move an arrival later than in the schedule. Cluster repo at b51a844, binary
+  `359371f32d12` (built 2026-12-19, the user's go).
 - matsim-berlin on the cluster (`~/scratch/iterations-rust/matsim-berlin`): branch `ph/v7.1.1-dsim` at bd866a13 since
   2026-11-10, jar `matsim-berlin-7.1-SNAPSHOT-v7.1.1-3-gbd866a1.jar` (MATSim 2027.0-PR5260, `--scoring-config`,
   `TripsAndLegsCsvWriter`), built by the user with `./mvnw clean package -DskipTests`. The older jar of ff27314
@@ -930,6 +937,26 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
             teleported at 1pct, about 2-3 ms more per step), not explained yet.
         - **rust teleported (without global sync) against DSim v2:** 1.0 at 1 partition, up to 5.6 (1pct, 64), 4.5
           (3pct, 96) and 3.9 (10pct, 128).
+      - **rust schedule with #372 (2026-12-17/18, the user asked for it):**
+        - **Why:** matsim-vsp/matsim-rust#372 (transit engine: arrivals and blocked vehicles in BTreeMaps instead of
+          IntMaps, merged as 970c8f74) was expected to fix the slow schedule runs at 1 partition.
+        - **0pct with schedule:** 0pct was added to `partitioning` and `dsim-partitioning-schedule` (16 runs each,
+          jobs 9772697-9772728, rust binary `0e9747231f22` = 970c8f74, `Cargo.lock` at 970c8f74, built on Lise
+          on 2026-12-17; the user committed it and the tomls afterwards, e2c6a56 and d2a7d1f). Fetched and committed
+          in r7063. rust 0pct schedule: 65k at 1 partition,
+          maximum 99k at 4, 36k at 192; DSim 11-14k.
+        - **`partitioning-schedule-v2`:** schedule, global sync, metis-minconn-const only, pct 0/1/3/10, partitions
+          1-192, two repetitions, 64 runs (sum of the limits 20.7 node hours), jobs 9775028-9775091, all exit 0.
+          Fetched to runs-svn (not committed). `phase2.py` takes the rust schedule slice from it (`REPLACED`) instead
+          of `partitioning`, which keeps its old schedule runs (999fe5ea).
+        - **Result (RTR v2 / old, median of iterations 1-2, mean of both repetitions):** at 1 partition 13.3 times
+          at 1pct (430 -> 5.72k), 5.5 at 3pct (368 -> 2.01k), 2.3 at 10pct (247 -> 565); at 4 partitions 5.2 / 2.4 /
+          1.4; at 16 partitions 2.2 / 1.4 / 1.2; from 96 partitions on about 1 (1pct 192: 0.73, 16.5k -> 12.1k, a
+          point with a large spread, not checked). Maxima: 1pct 49.0k (96; before 41.6k), 3pct 31.0k (96; 28.6k),
+          10pct 12.8k (96-128; 12.9k). 0pct: no change (the old binary had no 0pct schedule runs).
+        - **So** the cost at few partitions was the transit engine with agents, not the vehicles alone. With #372 rust
+          is faster than DSim with transit vehicles also at 1 partition (5.72k / 2.01k / 565 against 3.38k / 1.41k /
+          448).
       - **QSim with transit vehicles on the network (prepared 2026-12-17, the user asked for it):**
         - Submitted on 2026-12-18 with the user's go (cluster repo at 071ad4c, jar c23368b): jobs 9774932-9774987,
           output in `output/experiments/submit-qsim-partitioning-schedule.log`. Before the pull, the cluster repo had
@@ -946,6 +973,18 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
           RTR 3.90k / 1.89k / 726 at 1/3/10pct.
         - `phase2.py` adds QSim to `rtr_vs_parts_schedule` and `phase_lines_schedule` once it is fetched (x axis
           "Partitions (QSim: threads)").
+        - 54 of 56 completed (exit 0, 2.5-18.5 min, at most a third of the limits) and were fetched on 2026-12-18
+          to runs-svn (svn add, not committed). Still queued then: 10pct with 1 thread (jobs 9774974-9774975, 3 h
+          each); fetch again once they are done. Every iteration of every run reaches 36:00, also at 0pct, and the
+          logs show `qsim.numberOfThreads` as in the grid.
+        - RTR (median of iterations 1-2, mean of both repetitions): 1 thread 6.54k / 3.10k / 1.56k at 0/1/3pct.
+          Maxima 7.10k (0pct, 4 threads), 3.79k (1pct, 8), 1.93k (3pct, 8-16), 833 (10pct, 32; 2 threads 594).
+          QSim hardly scales: at most 1.1-1.4 times its value at 1-2 threads, and slower again from 32 threads on
+          (0pct at 64: 3.8k).
+        - Against DSim with transit vehicles on the network: at 1 partition / thread, QSim is about as fast at
+          1pct and 3pct (3.10k against 3.38k, 1.56k against 1.41k). DSim's maximum is 2.9 / 3.7 / 5.0 times
+          QSim's at 1/3/10pct. rust schedule (v2) against QSim, maxima: 13 / 16 / 15.
+        - Scoring of QSim: 0.05 / 0.14 / 0.45 s at 1/3/10pct, a fifth of DSim's (0.24 / 0.75 / 2.5 s).
     - Inodes before phase 2 (2026-12-14, with the user's approval; before 192.8k of 250k): deleted the per-rank logs
       `log_process_<rank>.txt` (except `controller` and `0`) of all 19 finished experiments in `output/experiments`
       (23,730 files; scaling-v6 5,222, scaling-v6-gsync 2,984, mobsim-e 2,286, ...). Phase 2 adds about 35k of them
@@ -954,6 +993,38 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
     events). **Phase 4:** runs with routers, first the stub with L × g.
   - Decided: no reference without early requests; Δ stays at 60 (no Δ = 30); router threads 1 = 1 node x 1, 24 =
     1 x 24, 192 = 8 x 24, 288 = 12 x 24; 192 threads on one node later (noted in the outlook of the paper).
+  - **Phase 4, planned on 2026-12-19 with the user** (phase 3 and research question 4 set aside, the stub router
+    later):
+    - **Common to all runs:**
+      - No events, no tracing, trips written (`TRIPS_JAR`).
+      - Rerouting in the vehicle on, with the lead Δ + g (`--in-vehicle-before-snapshot`, matsim-rust #374).
+      - Δ = 60, g = 120, e = 60.
+      - Stop delays of `input/pt-delays/stop-delay-lines.csv` (means per mode from the tail, p capped at 1), seed 1.
+      - Otherwise as phase 2: 3 iterations without innovation, queue/FIFO, metis-minconn-const.
+    - **The experiments:**
+      - 4.A: pct 1/10 × partitions 16/64/128/192 × routers 1x1/1x24/8x24/12x24, g = 120.
+      - 4.A′: rerouting in the vehicle off.
+      - 4.B: synchronous; needs variant A in matsim-rust, not implemented yet.
+      - 4.C: g = 0/300/600, plus lead g against Δ + g.
+      - 4.D: routers with snapshots only, versions without delays, `--no-versions` (which cannot have delays), and
+        no routers with delays.
+      - 4.T: tracing at the best settings.
+    - **Settings and scripts** (since 2026-12-19):
+      - `cluster-pt-routers.toml` and the grid key `routers` (`"<nodes>x<threads>"`) in `cluster.py`.
+      - `STOP_DELAY_LINES` in `run-sim.sh` and `run-routing.sh`; the file is copied into the experiment like the
+        binary.
+      - Router jar 693c13b is still current; since then only a comment in `RoutingServer` changed.
+      - One router config serves both 1pct and 10pct: the schedule and transit vehicles of the two are identical, and
+        the networks differ only in the QSim attribute `storageCapacityUsedInQsim`.
+    - **Local check** (2026-12-19, gitignored `output/integration/berlin-delays/phase4-check`):
+      - Setup: 1pct, 8 partitions, 1 router with 4 threads, 2 iterations, the arguments of phase 4.
+      - Result: exit 0 in 2.6 min, no contract violation, "Timetable stream ended".
+      - Requests: 63,916 per iteration, all ok.
+      - Timetable log: one `iteration_start` per iteration and 4,322 deltas.
+      - Delays drawn for 33,943 of 78,106 departures.
+      - Loop: 54.3 s in both iterations.
+    - **Pilot `routers-pilot`:** 1pct and 10pct with 8x24, 1pct with 1x1 and 10pct with 1x24, at 128 partitions,
+      limit 1 h each. Not submitted yet.
 - `cpu-genoa:test` (checked 2026-12-14): 10 nodes (genoa1001-1010), at most 8 nodes and 1 h per job, QoS
   `testpartqos` with at most 1 running job per user. `normal` (cpu-genoa) allows 32 running and 500 submitted jobs per
   user.
