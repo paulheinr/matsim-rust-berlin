@@ -5,7 +5,7 @@
 
 comment = """
 Phase 4, 4.D: rust with external pt routers on Berlin v7.1 without stop delays, 1pct with 8x24 routers and 10pct with
-12x24 (as 4.A' in routers-scaling), partitions 16, 64, 128, 192. Variants: snapshots (the timetable stream to the
+12x24 (as 4.A' in routers-scaling), partitions 16 and 128. Variants: snapshots (the timetable stream to the
 routers only, no requests: without --pretrip), no-versions (requests before the trip with early requests, on the
 routers' own timetable: --pretrip --no-versions --early-requests 60; no rerouting in the vehicle, which needs
 versions), versions (as variant inveh of routers-scaling without the delays: --pretrip --early-requests 60
@@ -40,7 +40,7 @@ versions = ["--pretrip", "--early-requests", "60", "--in-vehicle-rerouting", "--
 
 [[grid]]
 pct = [1]
-parts = [16, 64, 128, 192]
+parts = [16, 128]
 method = ["metis-minconn-const"]
 scoring = [true]
 events = [false]
@@ -51,7 +51,7 @@ routers = ["8x24"]
 
 [[grid]]
 pct = [10]
-parts = [16, 64, 128, 192]
+parts = [16, 128]
 method = ["metis-minconn-const"]
 scoring = [true]
 events = [false]

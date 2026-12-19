@@ -4,7 +4,7 @@
 
 comment = """
 Phase 4, reference without routers and with stop delays: rust on Berlin v7.1 with run-sim.sh on one node, 1pct and
-10pct, partitions 16, 64, 128, 192. The drivers carry out the stop delays per line of
+10pct, partitions 16 and 128. The drivers carry out the stop delays per line of
 input/pt-delays/stop-delay-lines.csv (seed 1, no delay recovery) without timetable snapshots; agents follow their
 plans. Counterpart of routers-scaling and routers-costs; norouters is the same without delays.
 Common to all runs: pt config (transit vehicles, global sync), metis-minconn-const, three iterations without
@@ -27,7 +27,7 @@ extra_args = [
 
 [[grid]]
 pct = [1, 10]
-parts = [16, 64, 128, 192]
+parts = [16, 128]
 method = ["metis-minconn-const"]
 scoring = [true]
 events = [false]
