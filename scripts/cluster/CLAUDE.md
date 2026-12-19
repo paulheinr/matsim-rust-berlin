@@ -1083,6 +1083,8 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
         `output/integration/berlin-delays/sync-check`): 17,698 requests, all ok, no panic.
       - **Grid:** pct 1/10 × partitions 16/128, routers 1x24, two repetitions, 8 runs; limits 45 min (1pct) and 5 h
         (10pct).
+      - **Submitted** on 2026-12-19 with the user's go (cluster repo at 0aaaef6, binary `cedd8245da40`, matsim-rust
+        57614395): jobs 9778294-9778308 (even numbers), output in `output/experiments/submit-routers-sync.log`.
 - `cpu-genoa:test` (checked 2026-12-14): 10 nodes (genoa1001-1010), at most 8 nodes and 1 h per job, QoS
   `testpartqos` with at most 1 running job per user. `normal` (cpu-genoa) allows 32 running and 500 submitted jobs per
   user.

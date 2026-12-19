@@ -1,0 +1,35 @@
+# Phase 4: reference without routers and without stop delays, with the binary and outputs of phase 4.
+#
+#   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-pt-norouters.toml submit experiments/norouters.toml --dry-run
+
+comment = """
+Phase 4, reference without routers and without stop delays: rust on Berlin v7.1 with run-sim.sh on one node, 1pct
+and 10pct, partitions 16, 64, 128, 192. As norouters-delays without the delays (STOP_DELAY_LINES empty, no
+--stop-delay-* arguments). Repeats the schedule runs of partitioning-schedule-v2 at these partition counts with the
+binary of phase 4 and with trips written, so that all steps of 4.D have one binary.
+Common to all runs: pt config (transit vehicles, global sync), metis-minconn-const, three iterations without
+innovation (RTR the median of iterations 1-2), queue/FIFO, scoring on, events off, trips written. Two repetitions.
+"""
+
+iterations = 3
+repetitions = 2
+# no new plans: innovation is off from the first replanning on, SelectExpBeta keeps the only plan of each person
+extra_args = ["--set", "replanning.fraction_of_iterations_to_disable_innovation=0"]
+
+# no stop delays: run-sim.sh passes --stop-delay-lines only if STOP_DELAY_LINES is not empty
+[run_env]
+STOP_DELAY_LINES = ""
+
+# As norouters-delays.
+[time_limit]
+"1" = "00:20:00"
+"10" = "00:30:00"
+
+[[grid]]
+pct = [1, 10]
+parts = [16, 64, 128, 192]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [false]
+traffic = ["queue"]
+link = ["FIFO"]

@@ -1,0 +1,35 @@
+# Phase 4: reference without routers, with stop delays (the drivers carry them out on their own).
+#
+#   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-pt-norouters.toml submit experiments/norouters-delays.toml --dry-run
+
+comment = """
+Phase 4, reference without routers and with stop delays: rust on Berlin v7.1 with run-sim.sh on one node, 1pct and
+10pct, partitions 16, 64, 128, 192. The drivers carry out the stop delays per line of
+input/pt-delays/stop-delay-lines.csv (seed 1, no delay recovery) without timetable snapshots; agents follow their
+plans. Counterpart of routers-scaling and routers-costs; norouters is the same without delays.
+Common to all runs: pt config (transit vehicles, global sync), metis-minconn-const, three iterations without
+innovation (RTR the median of iterations 1-2), queue/FIFO, scoring on, events off, trips written. Two repetitions.
+"""
+
+iterations = 3
+repetitions = 2
+extra_args = [
+    # no new plans: innovation is off from the first replanning on, SelectExpBeta keeps the only plan of each person
+    "--set", "replanning.fraction_of_iterations_to_disable_innovation=0",
+    "--stop-delay-mean", "181.4", "--stop-delay-seed", "1",
+]
+
+# partitioning-schedule-v2 at 16-192 partitions: at most 3 min; the trips writer and the experienced plans add about
+# 6 min at 10pct (routers-pilot).
+[time_limit]
+"1" = "00:20:00"
+"10" = "00:30:00"
+
+[[grid]]
+pct = [1, 10]
+parts = [16, 64, 128, 192]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [false]
+traffic = ["queue"]
+link = ["FIFO"]

@@ -1,0 +1,61 @@
+# Phase 4, 4.D: what the parts of the coupling cost, without stop delays. Together with routers-scaling (versions and
+# delays) and norouters / norouters-delays (no routers), one step per part.
+#
+#   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-pt-routers.toml submit experiments/routers-costs.toml --dry-run
+
+comment = """
+Phase 4, 4.D: rust with external pt routers on Berlin v7.1 without stop delays, 1pct with 8x24 routers and 10pct with
+12x24 (as 4.A' in routers-scaling), partitions 16, 64, 128, 192. Variants: snapshots (the timetable stream to the
+routers only, no requests: without --pretrip), no-versions (requests before the trip with early requests, on the
+routers' own timetable: --pretrip --no-versions --early-requests 60; no rerouting in the vehicle, which needs
+versions), versions (as variant inveh of routers-scaling without the delays: --pretrip --early-requests 60
+--in-vehicle-rerouting --in-vehicle-before-snapshot). Steps: norouters (no routers, no delays), snapshots,
+no-versions, versions, then routers-scaling inveh (with delays) and norouters-delays (no routers, with delays).
+Common to all runs: pt config (transit vehicles, global sync), metis-minconn-const, three iterations without
+innovation (RTR the median of iterations 1-2), queue/FIFO, scoring on, events off, trips written. Snapshots every
+60 s, information delay 120 s. No stop delays (STOP_DELAY_LINES empty, no --stop-delay-* arguments). Two repetitions.
+"""
+
+iterations = 3
+repetitions = 2
+extra_args = [
+    # no new plans: innovation is off from the first replanning on, SelectExpBeta keeps the only plan of each person
+    "--set", "replanning.fraction_of_iterations_to_disable_innovation=0",
+    "--interval", "60", "--information-delay", "120",
+]
+
+# no stop delays: run-routing.sh passes --stop-delay-lines only if STOP_DELAY_LINES is not empty
+[run_env]
+STOP_DELAY_LINES = ""
+
+# As routers-scaling with these routers (routers-pilot at 128 partitions: 1pct 3 min, 10pct 14 min).
+[time_limit]
+"1" = "00:30:00"
+"10" = "00:40:00"
+
+[variants]
+snapshots = []
+no-versions = ["--pretrip", "--no-versions", "--early-requests", "60"]
+versions = ["--pretrip", "--early-requests", "60", "--in-vehicle-rerouting", "--in-vehicle-before-snapshot"]
+
+[[grid]]
+pct = [1]
+parts = [16, 64, 128, 192]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [false]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = ["snapshots", "no-versions", "versions"]
+routers = ["8x24"]
+
+[[grid]]
+pct = [10]
+parts = [16, 64, 128, 192]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [false]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = ["snapshots", "no-versions", "versions"]
+routers = ["12x24"]
