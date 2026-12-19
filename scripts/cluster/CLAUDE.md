@@ -1052,6 +1052,16 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
       - **Elapsed time of the jobs:** 1pct 8x24 166 s, 1pct 1x1 1114 s, 10pct 8x24 817 s, 10pct 1x24 1143 s.
       - **`scripts/archive/mobsim_investigation.py`** assumes one iteration: its loop column sums the iterations, and
         its lateness estimate mixes them (`now` repeats). Its other tables are usable.
+    - **`routers-scaling` (4.A and 4.A′):**
+      - **Grid:**
+        - Variant `inveh`: 1pct with 1x1/1x24/8x24/12x24, 10pct with 1x24/8x24/12x24. 10pct with 1x1 was left out,
+          as the user decided: it is bound by routing, takes about 3.3 h per run, and the partitions do not matter
+          there.
+        - Variant `no-inveh`: 1pct with 8x24 and 10pct with 12x24.
+        - Both at partitions 16/64/128/192, two repetitions, 72 runs in all.
+      - **Limits:** 45 min at 1pct and 40 min at 10pct, the sum is 407 node-h; expected about 90 node-h.
+      - **Submitted** on 2026-12-19 with the user's go (cluster repo at c11822d): jobs 9777098-9777240 (even
+        numbers), output in `output/experiments/submit-routers-scaling.log`.
 - `cpu-genoa:test` (checked 2026-12-14): 10 nodes (genoa1001-1010), at most 8 nodes and 1 h per job, QoS
   `testpartqos` with at most 1 running job per user. `normal` (cpu-genoa) allows 32 running and 500 submitted jobs per
   user.
