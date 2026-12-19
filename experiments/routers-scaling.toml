@@ -1,0 +1,86 @@
+# Phase 4, 4.A and 4.A': rust with external pt routers, scaling of the simulation (partitions) and of the routers
+# (nodes x threads), with and without rerouting in the vehicle. Time limits about twice the times of routers-pilot.
+#
+#   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-pt-routers.toml submit experiments/routers-scaling.toml --dry-run
+
+comment = """
+Phase 4, 4.A and 4.A': rust with external pt routers on Berlin v7.1. RTR as a function of the partitions of the
+simulation (16, 64, 128, 192) and of the routers (nodes x threads: 1x1, 1x24, 8x24, 12x24), at 1pct and 10pct. 10pct
+with 1x1 is left out: the pilot showed that the loop is bound by routing there (about 3.3 h per run, the partitions do
+not matter), which costs about half of the compute time of the grid without adding information.
+Variant inveh (4.A): rerouting in the vehicle with the lead interval + information delay (--in-vehicle-rerouting
+--in-vehicle-before-snapshot). Variant no-inveh (4.A'): without rerouting in the vehicle, with 8x24 at 1pct and 12x24
+at 10pct, for the effect of rerouting in the vehicle on the scaling.
+Common to all runs: pt config (transit vehicles, global sync), metis-minconn-const, three iterations without
+innovation (RTR the median of iterations 1-2), queue/FIFO, scoring on, events off, trips written. Routing before the
+trip (--pretrip) with snapshots every 60 s and an information delay of 120 s, early requests with a tolerance of 60 s.
+Stop delays per line from input/pt-delays/stop-delay-lines.csv (means per mode from the tail of GTFS-RT, p capped at
+1), seed 1, no delay recovery. Binary of matsim-rust 65dc1c93 (#373, #374), router jar 693c13b. Two repetitions.
+"""
+
+iterations = 3
+repetitions = 2
+extra_args = [
+    # no new plans: innovation is off from the first replanning on, SelectExpBeta keeps the only plan of each person
+    "--set", "replanning.fraction_of_iterations_to_disable_innovation=0",
+    "--pretrip", "--interval", "60", "--information-delay", "120", "--early-requests", "60",
+    "--stop-delay-mean", "181.4", "--stop-delay-seed", "1",
+]
+
+# Per pct, not per router setting: the slowest settings set the limit (1pct 1x1 took 19 min, 10pct 1x24 19 min, 10pct
+# 8x24 14 min in routers-pilot at 128 partitions; at 16 partitions the simulation itself is slower).
+[time_limit]
+"1" = "00:45:00"
+"10" = "00:40:00"
+
+[variants]
+inveh = ["--in-vehicle-rerouting", "--in-vehicle-before-snapshot"]
+no-inveh = []
+
+# 4.A, 1pct
+[[grid]]
+pct = [1]
+parts = [16, 64, 128, 192]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [false]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = ["inveh"]
+routers = ["1x1", "1x24", "8x24", "12x24"]
+
+# 4.A, 10pct, without 1x1
+[[grid]]
+pct = [10]
+parts = [16, 64, 128, 192]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [false]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = ["inveh"]
+routers = ["1x24", "8x24", "12x24"]
+
+# 4.A', 1pct
+[[grid]]
+pct = [1]
+parts = [16, 64, 128, 192]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [false]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = ["no-inveh"]
+routers = ["8x24"]
+
+# 4.A', 10pct
+[[grid]]
+pct = [10]
+parts = [16, 64, 128, 192]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [false]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = ["no-inveh"]
+routers = ["12x24"]

@@ -1024,7 +1024,34 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
       - Delays drawn for 33,943 of 78,106 departures.
       - Loop: 54.3 s in both iterations.
     - **Pilot `routers-pilot`:** 1pct and 10pct with 8x24, 1pct with 1x1 and 10pct with 1x24, at 128 partitions,
-      limit 1 h each. Not submitted yet.
+      limit 1 h each (22 nodes). Submitted on 2026-12-19 with the user's go (cluster repo at 61e0219, binary
+      `359371f32d12`, router jar 693c13b): jobs 9777019-9777025 (odd numbers), output in
+      `output/experiments/submit-routers-pilot.log`. All 4 completed (exit 0); no contract violation and no panic,
+      and all routers logged "Timetable stream ended". Evaluation files were fetched to the gitignored
+      `output/cluster/routers-pilot` (395 MB), not to runs-svn.
+      - **Loop per iteration (iterations 0/1/2) and RTR of iterations 1-2:**
+
+        | pct | routers | loop [s] | RTR |
+        |---|---|---|---|
+        | 1 | 8x24 | 24.4/23.1/23.2 | 5.6k |
+        | 1 | 1x1 | 312/313/388 | 0.33-0.41k |
+        | 10 | 8x24 | 62.0/56.7/57.0 | 2.28k |
+        | 10 | 1x24 | 182/178/176 | 0.73k |
+
+        For reference, without routers and delays (partitioning-schedule-v2, 128 partitions) 10pct reaches 12.8k.
+      - **Requests and routing:**
+        - Per iteration about 64k requests at 1pct and 649k at 10pct, none failed.
+        - Routing takes 5.2-5.9 ms on average (p50 1.4-2.3, p95 22-26).
+        - With 1x1 and 1x24 the loop is about requests × routing mean / threads, so it is bound by routing.
+        - With 8x24, the queue of the routing threads stays empty at 1pct (> 1 ms for 0.1 %), but at 10pct it is
+          > 1 ms for 20 %.
+      - **Fixed time per run:**
+        - 10pct, about 11 min: loading 134 s; writing the plans in iterations 0 and 2 about 140 and 180 s; the final
+          output about 55 s; the trips writer 90 s.
+        - 1pct, about 1-1.5 min.
+      - **Elapsed time of the jobs:** 1pct 8x24 166 s, 1pct 1x1 1114 s, 10pct 8x24 817 s, 10pct 1x24 1143 s.
+      - **`scripts/archive/mobsim_investigation.py`** assumes one iteration: its loop column sums the iterations, and
+        its lateness estimate mixes them (`now` repeats). Its other tables are usable.
 - `cpu-genoa:test` (checked 2026-12-14): 10 nodes (genoa1001-1010), at most 8 nodes and 1 h per job, QoS
   `testpartqos` with at most 1 running job per user. `normal` (cpu-genoa) allows 32 running and 500 submitted jobs per
   user.
