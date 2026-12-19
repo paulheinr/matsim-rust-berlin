@@ -54,6 +54,13 @@ struct Args {
     /// it, no agent asks before its trips. Only with --router-ip.
     #[arg(long, requires = "router_ip")]
     pretrip: bool,
+    /// Synchronous routing, the reference for --pretrip: every pt trip gets the preplanning horizon 0, so the agent
+    /// asks the router when it departs and waits for the answer. With --in-vehicle-rerouting, passengers decide at the
+    /// same departure of their vehicle as without this option, but send the request when they alight at the transfer
+    /// stop and wait there (`InVehicleRerouting::synchronous` of matsim-rust). Every request names the time at which
+    /// it is sent as its departure. Only with --router-ip; not with --pretrip, --early-requests or --no-versions.
+    #[arg(long, requires = "router_ip", conflicts_with_all = ["pretrip", "early_requests", "no_versions"])]
+    synchronous: bool,
     /// Interval of the timetable snapshots in seconds. The simulation streams snapshots of the timetable to the
     /// routers, pt trips are routed with a timetable version, and the departures carry out their stop delays. With
     /// --no-versions, it only sets the preplanning horizon (see --pretrip). Needs --router-ip and --information-delay.
@@ -219,6 +226,8 @@ fn main() {
             &mut scenario,
             u32::try_from(horizon).expect("horizon too large"),
         );
+    } else if args.synchronous {
+        add_preplanning_horizon(&mut scenario, 0);
     }
 
     // create controller
@@ -236,6 +245,7 @@ fn main() {
             information_delay: Duration::from_secs(args.information_delay.unwrap()),
             in_vehicle_rerouting: args.in_vehicle_rerouting,
             in_vehicle_before_snapshot: args.in_vehicle_before_snapshot,
+            synchronous: args.synchronous,
         });
         let early_requests = args.early_requests.map(|tolerance| EarlyRequests {
             tolerance: Duration::from_secs(tolerance),
@@ -268,6 +278,8 @@ struct TimetableTiming {
     information_delay: Duration,
     in_vehicle_rerouting: bool,
     in_vehicle_before_snapshot: bool,
+    /// passengers send their request when they alight at the transfer stop, see `--synchronous`
+    synchronous: bool,
 }
 
 /// Connects the controller to the external pt routers at `addresses`, as matsim-rust's `local_qsim_routing` does: one
@@ -320,6 +332,7 @@ fn with_external_routers(
                 in_vehicle_rerouting: timing.in_vehicle_rerouting.then_some(InVehicleRerouting {
                     information_delay: timing.information_delay,
                     snapshot_interval: timing.in_vehicle_before_snapshot.then_some(timing.interval),
+                    synchronous: timing.synchronous,
                 }),
                 early_requests,
             };

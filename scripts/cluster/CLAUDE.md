@@ -61,6 +61,8 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
   `berlin_iterations_v7`, passengers ask at least Δ + g before the transfer stop instead of g). The same commit
   b51a844 makes `shift_stops` never move an arrival later than in the schedule. Cluster repo at b51a844, binary
   `359371f32d12` (built 2026-12-19, the user's go).
+  Since 2026-12-19 (later) `Cargo.lock` pins main 57614395: #375 (`InVehicleRerouting::synchronous`, option
+  `--synchronous` of `berlin_iterations_v7`).
 - matsim-berlin on the cluster (`~/scratch/iterations-rust/matsim-berlin`): branch `ph/v7.1.1-dsim` at bd866a13 since
   2026-11-10, jar `matsim-berlin-7.1-SNAPSHOT-v7.1.1-3-gbd866a1.jar` (MATSim 2027.0-PR5260, `--scoring-config`,
   `TripsAndLegsCsvWriter`), built by the user with `./mvnw clean package -DskipTests`. The older jar of ff27314
@@ -1062,6 +1064,25 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
       - **Limits:** 45 min at 1pct and 40 min at 10pct, the sum is 407 node-h; expected about 90 node-h.
       - **Submitted** on 2026-12-19 with the user's go (cluster repo at c11822d): jobs 9777098-9777240 (even
         numbers), output in `output/experiments/submit-routers-scaling.log`.
+    - **`routers-infodelay` (4.C):**
+      - **Grid:** 128 partitions, 1pct with 8x24 and 10pct with 12x24.
+      - **Variants:**
+        - `g0-inveh`, `g300-inveh`, `g600-inveh`: g = 0, 300 and 600 with the lead Δ + g.
+        - `g120-lead-g`: g = 120 with the old lead g.
+        - Controls: variant `inveh` of routers-scaling at 128 partitions.
+      - **Size:** two repetitions, 16 runs; limits 30 min at 1pct and 45 min at 10pct.
+      - **Submitted** on 2026-12-19 with the user's go (cluster repo at ae259cf): jobs 9777249-9777279 (odd
+        numbers), output in `output/experiments/submit-routers-infodelay.log`.
+    - **`routers-sync` (4.B):**
+      - **Code:** `InVehicleRerouting::synchronous` (matsim-vsp/matsim-rust#375, merged as 57614395) and
+        `berlin_iterations_v7 --synchronous` (horizon 0 for all pt trips; passengers decide at the same departure as
+        asynchronously and send the request when they alight). Every request names `now` as its departure.
+      - **First try with t_w:** naming the expected arrival t_w failed locally. A feeder delayed after the decision
+        arrived 23 min later, the router refused the old snapshot (FAILED_PRECONDITION) and the agent panicked.
+      - **Local check** (1pct, 8 partitions, 1 router with 4 threads, until 10:00, gitignored
+        `output/integration/berlin-delays/sync-check`): 17,698 requests, all ok, no panic.
+      - **Grid:** pct 1/10 × partitions 16/128, routers 1x24, two repetitions, 8 runs; limits 45 min (1pct) and 5 h
+        (10pct).
 - `cpu-genoa:test` (checked 2026-12-14): 10 nodes (genoa1001-1010), at most 8 nodes and 1 h per job, QoS
   `testpartqos` with at most 1 running job per user. `normal` (cpu-genoa) allows 32 running and 500 submitted jobs per
   user.

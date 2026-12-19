@@ -1,0 +1,42 @@
+# Phase 4, 4.B: synchronous routing, the reference for the asynchronous runs of routers-scaling. Needs a binary with
+# --synchronous (matsim-rust with InVehicleRerouting::synchronous).
+#
+#   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-pt-routers.toml submit experiments/routers-sync.toml --dry-run
+
+comment = """
+Phase 4, 4.B: rust with external pt routers on Berlin v7.1, synchronous routing (--synchronous): every pt trip has the
+preplanning horizon 0, so the agent asks the router when it departs and waits for the answer, and passengers who will
+likely miss a transfer decide at the same departure of their vehicle as in the asynchronous runs (lead interval + g)
+but send the request when they alight at the transfer stop and wait there. Every request names the time at which it
+is sent as its departure. 1pct and 10pct, 16 and 128 partitions, routers 1x24 (one
+node of 24 threads). The asynchronous counterparts are the runs of routers-scaling with variant inveh and 1x24.
+Common to all runs: pt config (transit vehicles, global sync), metis-minconn-const, three iterations without
+innovation (RTR the median of iterations 1-2), queue/FIFO, scoring on, events off, trips written. Snapshots every
+60 s, information delay 120 s, no early requests (not with --synchronous). Stop delays per line from
+input/pt-delays/stop-delay-lines.csv, seed 1, no delay recovery. Two repetitions.
+"""
+
+iterations = 3
+repetitions = 2
+extra_args = [
+    # no new plans: innovation is off from the first replanning on, SelectExpBeta keeps the only plan of each person
+    "--set", "replanning.fraction_of_iterations_to_disable_innovation=0",
+    "--synchronous", "--interval", "60", "--information-delay", "120",
+    "--in-vehicle-rerouting", "--in-vehicle-before-snapshot",
+    "--stop-delay-mean", "181.4", "--stop-delay-seed", "1",
+]
+
+# mobsim-b: the synchronous loop at 1pct took about 260 s per iteration; 10pct has ten times the requests.
+[time_limit]
+"1" = "00:45:00"
+"10" = "05:00:00"
+
+[[grid]]
+pct = [1, 10]
+parts = [16, 128]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [false]
+traffic = ["queue"]
+link = ["FIFO"]
+routers = ["1x24"]
