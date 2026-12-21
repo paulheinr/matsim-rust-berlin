@@ -2,6 +2,7 @@
 # (g = 120, lead interval + g) are the runs of routers-scaling with variant inveh at 128 partitions and the same routers.
 #
 #   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-pt-routers.toml submit experiments/routers-infodelay.toml --dry-run
+#   (extension of 2026-12-21: add --update-binary, the binary on Lise is newer than the one of the first submission)
 
 comment = """
 Phase 4, 4.C: rust with external pt routers on Berlin v7.1, 128 partitions, 1pct with 8x24 routers and 10pct with
@@ -15,6 +16,10 @@ innovation (RTR the median of iterations 1-2), queue/FIFO, scoring on, events of
 trip (--pretrip) with snapshots every 60 s, early requests with a tolerance of 60 s (before the predicted departure at
 most g). Stop delays per line from input/pt-delays/stop-delay-lines.csv, seed 1, no delay recovery. Binary of
 matsim-rust 65dc1c93, router jar 693c13b. Two repetitions.
+Extension (2026-12-21, the user asked for it): 10pct with 8x24 routers too, variants g0-inveh, g300-inveh and
+g600-inveh, so that the figure over g shows the same routers as at g = 120 in routers-scaling (8x24). Binary of
+matsim-rust 57614395 (65dc1c93 plus #375, the synchronous mode of the rerouting in the vehicle, which these runs do not
+use), submitted with --update-binary. Same router jar.
 """
 
 iterations = 3
@@ -59,3 +64,15 @@ traffic = ["queue"]
 link = ["FIFO"]
 variant = ["g0-inveh", "g300-inveh", "g600-inveh", "g120-lead-g"]
 routers = ["12x24"]
+
+# Extension of 2026-12-21: 10pct with the routers of the figure (8x24), without the variant g120-lead-g
+[[grid]]
+pct = [10]
+parts = [128]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [false]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = ["g0-inveh", "g300-inveh", "g600-inveh"]
+routers = ["8x24"]

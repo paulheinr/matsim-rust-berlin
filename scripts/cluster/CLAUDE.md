@@ -269,8 +269,9 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
     `python -m validation --experiment validation-it0 --reference qsim-validation-it0` and the same for
     `dsim-validation-it0`, into `plots/<a>_vs_<b>/`. `plots/index.html` (`python -m validation.report`, also
     rewritten by every `--experiment` run; the user wanted one document to scroll through all figures) shows all
-    comparisons side by side per setting, with an agreement matrix on top. QSim is blue
-    `#2a78d6`, since 2026-12-17 in `iterations.plots.ENGINES` (`validation.plots.ENGINES` is the same dict); the
+    comparisons side by side per setting, with an agreement matrix on top. QSim is violet
+    `#4a3aa7` (blue `#2a78d6` until 2026-12-21, see the engine colors under Analysis), since 2026-12-17 in
+    `iterations.plots.ENGINES` (`validation.plots.ENGINES` is the same dict); the
     scaling legends list only the engines in the data (`plots.present`).
   - Results with QSim (2026-11-12, car hours of the it0 runs with PassingQ, 1/3/10pct): calibrated MATSim run 29.1k /
     81.9k / 251k; QSim kinematicWaves 29.2k / 81.8k / 251k (reproduces the calibration), QSim queue 29.0k / 80.9k /
@@ -1073,6 +1074,11 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
       - **Size:** two repetitions, 16 runs; limits 30 min at 1pct and 45 min at 10pct.
       - **Submitted** on 2026-12-19 with the user's go (cluster repo at ae259cf): jobs 9777249-9777279 (odd
         numbers), output in `output/experiments/submit-routers-infodelay.log`.
+      - **Extension** (2026-12-21, the user asked for it, so that `rtr_vs_infodelay` shows 8x24 at both pct): a third
+        grid block, 10pct with 8x24 and the variants g0/g300/g600-inveh, 6 runs (limit 45 min). The binary on Lise
+        (`cedd8245da40`, matsim-rust 57614395) is newer than the one of the first submission (`359371f32d12`,
+        65dc1c93); they differ only by #375 (synchronous rerouting, not used here), so submit with `--update-binary`.
+        `phase4.py` takes 10pct 8x24 once these runs are fetched (`INFODELAY_ROUTERS`), else 12x24.
     - **`routers-sync` (4.B):**
       - **Code:** `InVehicleRerouting::synchronous` (matsim-vsp/matsim-rust#375, merged as 57614395) and
         `berlin_iterations_v7 --synchronous` (horizon 0 for all pt trips; passengers decide at the same departure as
@@ -1107,18 +1113,24 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
         `src/main/python` writes `rtr_vs_parts_routers` (4.A, 4.A', 4.B), `rtr_steps` (4.D) and `rtr_vs_infodelay`
         (4.C) to `plots/iterations-vs-dsim/phase4/`. The repetitions are pooled as in phase2.py (median of the four
         values of iterations 1-2), so the labels differ by up to 1 % from the numbers below. Router configurations are
-        an ordinal blue ramp (validated), pct the usual blue and aqua. Wishes of the user (2026-12-21): `rtr_steps` in
-        one panel with points joined by lines, log y (pct hue, light at 16 and dark at 128 partitions, slanted x labels,
+        an ordinal blue ramp (validated), pct the usual blue and aqua; blue, because rust is blue in the engine
+        comparisons since 2026-12-21 (the user tried all lines in rust red and preferred the blue ones). Wishes of the
+        user (2026-12-21): `rtr_steps` in one panel with points joined by lines, log y (pct hue, light at 16 and dark
+        at 128 partitions, slanted x labels,
         only the first and last point of each line labeled, in one column left and one right of the lines, no
         ranges, no point for norouters-delays); a bar chart was less expressive, and the user also saw sketches of a
         dot plot, stacked wall time, factors per step and a dumbbell chart and chose the lines. No changes from step to
         step at the segments: tried with and without frames, the user found it too much. `rtr_vs_infodelay`
         without the variant g120-lead-g (the user did not find it understandable). `rtr_vs_parts_routers` only with
-        1x24 and 8x24 at 16-128 partitions (the user's choice: 1x1 is as slow as synchronous, 192 partitions add
-        nothing, 12x24 is about as fast as 8x24 and is a `\pauli{}` note in the paper under "Results Async
+        1x1 (1 % only; first left out as as slow as synchronous, then added back by the user), 1x24 and 8x24 at 16-128
+        partitions (the user's choice: 192 partitions add nothing, 12x24 is about as fast as 8x24 and is a `\pauli{}` note in the paper under "Results Async
         Replanning"), and without the variant no-inveh (4.A', also the user's choice); labels in one column right of
         128 partitions, and double arrows with the factors synchronous -> 8x24 -> no routers. The key message for the
-        user: asynchronous routing clearly beats synchronous.
+        user: asynchronous routing clearly beats synchronous. `rtr_per_hour_routers` (2026-12-21, the user asked for
+        it, after the plot `3_rtr_per_hour_mobsim_d.png` in the gitignored `output/cluster/plots-explore/`): the RTR of
+        every simulated hour at 10 % (only, the user's choice) and 128 partitions for the lines of
+        `rtr_vs_parts_routers`, from the hourly lines "#0 of Qsim at HH:00" of rank 0 in the fetched Slurm logs
+        (`log_process_0.txt` is not fetched).
       - **RTR, 1pct / 10pct at 128 partitions:** norouters 41.2k / 12.7k, norouters-delays 44.6k / 12.3k (delays
         without routers cost nothing), snapshots 32.6k / 9.63k, no-versions 8.91k / 4.70k, versions 6.01k / 3.30k,
         routers-scaling inveh with delays 5.24k (8x24) / 2.39k (12x24). At 16 partitions: 35.7k / 4.67k, 27.7k /
@@ -1301,7 +1313,9 @@ Always:
     to 0.62 (128), 0.66 (144) and 0.94 us (192) beyond one socket. DSim: 2.0-3.0 us per neighbor. So the slowest
     partition sets the pace (every partition waits for all of its neighbors in every step), and 1 % is bound by
     this from about 64 partitions on (step 12.9 us at 96 and 29.7 at 192, of which 9.9 and 24.3 at 0 %).
-- Rust is red and DSim violet. The maximum of each line is marked with a ring and labeled (`compact`, e.g. 32.5k).
+- Rust is blue `#2a78d6`, DSim red `#e34948` and QSim violet `#4a3aa7` (since 2026-12-21, the user wanted rust
+  blue as in phase 4; before, rust was red, DSim violet and QSim blue; the three pass the dataviz validator for all pairs, worst CVD
+  ΔE 13.0). The maximum of each line is marked with a ring and labeled (`compact`, e.g. 32.5k).
   Labels are in a white box framed in the line color. `label_points` picks the label position automatically; the
   x axes extend beyond 192 partitions so that labels of points there can sit centered next to them (the user found
   labels shifted to the left odd). The user found a single panel with all pct values too cluttered.
@@ -1326,8 +1340,8 @@ Always:
   partition created anew every iteration) and teardown plus after-mobsim listeners, growing with the partitions (about
   6 s at 192 partitions, also at 0 %), and the analyses at the end of the iteration (ModeStats, ScoreStats, ...,
   about 1.2 s at 10 %). So in plot 2 the mobsim of both engines is only the loop.
-- Do not put the engine colors next to the pct or phase colors: rust red and the orange of 3 % or scoring cannot be
-  told apart (validator FAIL).
+- Do not put the engine colors next to the pct or phase colors: the rust blue is the blue of 1 % and of the mobsim,
+  and the DSim red and the orange of 3 % or scoring cannot be told apart (validator FAIL).
 - Plot 3 has one panel with all pct values (the user wants it that way, unlike plot 1). On the left are the RTR lines
   with scoring on and off. On the right is only the overhead in the mobsim (RTR off / RTR on - 1, iterations 1-9),
   not the whole iteration.

@@ -6,20 +6,25 @@ All runs: 3 iterations without innovation, queue/FIFO, scoring on, events off, t
 said, g = 120 s, early requests with tolerance 60 s and rerouting in the vehicle with the lead Δ + g. The two
 repetitions of a setting are pooled: RTR = median of iterations 1-2 of both, band = min-max of these four values.
 
-- rtr_vs_parts_routers (4.A, 4.B): RTR over the partitions 16-128 per router configuration 1x24 and 8x24 (nodes x
-  threads), with delays (routers-scaling, variant inveh); synchronous routing with 1x24 (routers-sync) and the runs
-  without routers (norouters) as references. Left out as they say nothing new (the user's choice): 1x1 (as slow as
-  synchronous), 12x24 (about as fast as 8x24; in the text of the paper), 192 partitions and the variant no-inveh
-  without rerouting in the vehicle (4.A'). The values at 128 partitions are labeled in one column; double arrows
+- rtr_vs_parts_routers (4.A, 4.B): RTR over the partitions 16-128 per router configuration 1x1 (1 % only), 1x24 and
+  8x24 (nodes x threads), with delays (routers-scaling, variant inveh); synchronous routing with 1x24 (routers-sync)
+  and the runs without routers (norouters) as references. Left out as they say nothing new (the user's choice): 12x24
+  (about as fast as 8x24; in the text of the paper), 192 partitions and the variant no-inveh without rerouting in the
+  vehicle (4.A'). The values at 128 partitions are labeled in one column; double arrows
   right of it give the factors synchronous -> fastest routers -> no routers.
+- rtr_per_hour_routers: the RTR of every simulated hour (3600 s / wall time of the hour) at 10 % and 128 partitions,
+  for the lines of rtr_vs_parts_routers (only 10 %, the user's choice). From the hourly lines "#0 of Qsim at HH:00"
+  of rank 0 in the Slurm log.
 - rtr_steps (4.D): what each part of the routing costs, one line per pct and partition count (light: 16, dark: 128
   partitions) over the steps, each of which adds to the one before: no routers (norouters), routers with snapshots
   only, requests without versions, requests with versions (all three routers-costs, without delays), and requests with
   versions and delays (routers-scaling, variant inveh). Routers 8x24 at 1 %, 12x24 at 10 %.
 - rtr_vs_infodelay (4.C): RTR over the information delay g at 128 partitions (routers-infodelay and, for g = 120,
-  routers-scaling inveh). The variant g120-lead-g of routers-infodelay (lead g instead of Δ + g) is not shown.
+  routers-scaling inveh), routers 8x24 at both pct (INFODELAY_ROUTERS). The variant g120-lead-g of routers-infodelay
+  (lead g instead of Δ + g) is not shown.
 """
 import argparse
+import re
 from pathlib import Path
 
 import matplotlib
@@ -38,19 +43,26 @@ from .plots import (FULL_WIDTH, MUTED, OUT_DIR, PCT_COLORS, STYLE, TEXT, TITLE, 
 EXPERIMENTS = ["routers-scaling", "routers-sync", "routers-infodelay", "routers-costs", "norouters",
                "norouters-delays"]
 # Router configurations in rtr_vs_parts_routers (nodes x threads per node), light to dark with the number of threads:
-# two steps of an ordinal ramp of one hue (validated with the dataviz validator, --ordinal, on white)
-ROUTER_COLORS = {"1x24": "#338ced", "8x24": "#0e3d7e"}
-ROUTER_LABELS = {"1x1": "1 thread", "1x24": "1 node × 24", "8x24": "8 nodes × 24", "12x24": "12 nodes × 24"}
+# an ordinal ramp of one hue (validated with the dataviz validator, --ordinal, on white; the light end against the gray
+# references ΔE >= 17 for every color vision deficiency). 1x1 exists at 1 % only.
+ROUTER_COLORS = {"1x1": "#84b9f3", "1x24": "#338ced", "8x24": "#0e3d7e"}
+ROUTER_LABELS = {"1x1": "1 node × 1", "1x24": "1 node × 24", "8x24": "8 nodes × 24", "12x24": "12 nodes × 24"}
 # The router configuration of 4.C and 4.D per pct
 BEST_ROUTERS = {1: "8x24", 10: "12x24"}
-REFERENCE = {"norouters": {"color": "#8a8984", "linestyle": (0, (4, 2)), "marker": "D", "label": "No routers"},
+# rtr_vs_infodelay at both pct with the routers of rtr_vs_parts_routers (the user's choice, 2026-12-21; 10 % with 8x24
+# over g is the extension of routers-infodelay). Until those runs are fetched, 10 % falls back to BEST_ROUTERS.
+INFODELAY_ROUTERS = {1: "8x24", 10: "8x24"}
+REFERENCE = {"norouters": {"color": "#8a8984", "linestyle": (0, (4, 2)), "marker": "D",
+                           "label": "No within-day routing"},
              "sync": {"color": MUTED, "linestyle": (0, (1, 1.5)), "marker": "v", "label": "Synchronous, 1 node × 24"}}
 # Each step adds to the one before
 # Lines of rtr_steps: the pct hue, light at 16 and dark at 128 partitions (validated as four categorical colors, all
 # pairs; the light ones are below 3:1 against white, so the first and last point of every line are labeled)
 STEP_COLORS = {(1, 16): "#6aabf1", (1, 128): "#1757ac", (10, 16): "#2fbd88", (10, 128): "#08704b"}
-STEPS = ["No routers", "Snapshots", "Requests", "+ versions", "+ delays"]
+STEPS = ["No within-day routing", "Snapshots", "Requests", "+ versions", "+ delays"]
 PARTS = [16, 64, 128]
+# Hourly line of rank 0 in the Slurm log; with routers, srun --label puts "0: " in front
+HOUR_LINE = re.compile(r"^(?:\d+: )?(\S+Z)\s+INFO run\{rank=0 iteration=(\d+)\}: .*#0 of Qsim at (\d+):00;")
 
 
 def summary(runs: pd.DataFrame) -> pd.DataFrame:
@@ -124,16 +136,21 @@ def rtr_vs_parts_routers(rtr: pd.DataFrame) -> plt.Figure:
             # The factors at the largest number of partitions: synchronous -> the fastest routers -> no routers
             last = max(PARTS)
             sync = pick(p, "routers-sync", "", "1x24").set_index("parts")["rtr"][last]
-            best = max(pick(p, "routers-scaling", "inveh", r).set_index("parts")["rtr"][last] for r in ROUTER_COLORS)
+            routed = pick(p, "routers-scaling", "inveh")
+            best = routed[(routed["parts"] == last) & routed["routers"].isin(ROUTER_COLORS)]["rtr"].max()
             none = pick(p, "norouters").set_index("parts")["rtr"][last]
             factor(ax, 250, sync, best)
             factor(ax, 250, best, none)
         axes[0].set_ylabel("RTR")
-        handles = [Line2D([], [], color=c, marker="o", markeredgecolor="white", label=ROUTER_LABELS[r])
+        # Left column: synchronous above no within-day routing; right column: the router configurations. The legend
+        # fills column by column, so an empty entry pads the left column to the height of the right one.
+        references = [Line2D([], [], color=REFERENCE[k]["color"], linestyle=REFERENCE[k]["linestyle"],
+                             marker=REFERENCE[k]["marker"], label=REFERENCE[k]["label"]) for k in ("sync", "norouters")]
+        routers = [Line2D([], [], color=c, marker="o", markeredgecolor="white", label=ROUTER_LABELS[r])
                    for r, c in ROUTER_COLORS.items()]
-        handles += [Line2D([], [], color=s["color"], linestyle=s["linestyle"], marker=s["marker"], label=s["label"])
-                    for s in REFERENCE.values()]
-        fig.legend(handles=handles, ncols=4, loc="lower center", bbox_to_anchor=(0.5, 1.0), handlelength=2.6)
+        blank = [Line2D([], [], linestyle="none", label=" ")] * (len(routers) - len(references))
+        fig.legend(handles=references + blank + routers, ncols=2, loc="lower center", bbox_to_anchor=(0.5, 1.0),
+                   handlelength=2.6)
         fig.tight_layout()
         setting_note(fig, rtr[rtr["experiment"].isin(["routers-scaling", "routers-sync", "norouters"])])
     return fig
@@ -193,8 +210,15 @@ def rtr_steps(rtr: pd.DataFrame) -> plt.Figure:
     return fig
 
 
+def infodelay_routers(rtr: pd.DataFrame, pct: int) -> str:
+    """INFODELAY_ROUTERS[pct] if routers-infodelay has its runs, else BEST_ROUTERS[pct]."""
+    routers = INFODELAY_ROUTERS[pct]
+    done = rtr[(rtr["experiment"] == "routers-infodelay") & (rtr["pct"] == pct) & (rtr["routers"] == routers)]
+    return routers if not done.empty else BEST_ROUTERS[pct]
+
+
 def infodelay(rtr: pd.DataFrame, pct: int) -> pd.DataFrame:
-    p = rtr[(rtr["pct"] == pct) & (rtr["parts"] == 128) & (rtr["routers"] == BEST_ROUTERS[pct])]
+    p = rtr[(rtr["pct"] == pct) & (rtr["parts"] == 128) & (rtr["routers"] == infodelay_routers(rtr, pct))]
     frames = [pick(p, "routers-infodelay", f"g{g}-inveh").assign(g=g) for g in (0, 300, 600)]
     frames.append(pick(p, "routers-scaling", "inveh").assign(g=120))
     return pd.concat(frames)
@@ -217,16 +241,71 @@ def rtr_vs_infodelay(rtr: pd.DataFrame) -> plt.Figure:
         ax.margins(y=0.15)
         label_points(ax, labels)
         handles = [Line2D([], [], color=PCT_COLORS[p], marker="o", markeredgecolor="white",
-                          label=f"{p} %, {BEST_ROUTERS[p].replace('x', ' nodes × ')}") for p in (1, 10)]
+                          label=f"{p} %, {ROUTER_LABELS[infodelay_routers(rtr, p)]}") for p in (1, 10)]
         fig.legend(handles=handles, ncols=2, loc="lower center", bbox_to_anchor=(0.5, 1.0))
         fig.tight_layout()
         setting_note(fig, rtr[rtr["experiment"].isin(["routers-infodelay", "routers-scaling"])])
     return fig
 
 
+def hour_walls(run_dir: Path) -> pd.DataFrame:
+    """Wall seconds of every simulated hour of rank 0 (columns iteration, hour, wall) from the Slurm log of a run."""
+    rows = [(int(m[2]), int(m[3]), pd.Timestamp(m[1])) for log in run_dir.glob("slurm-*.log")
+            for text in log.open(errors="replace") if (m := HOUR_LINE.match(text))]
+    df = pd.DataFrame(rows, columns=["iteration", "hour", "time"]).sort_values(["iteration", "hour"])
+    following = df.groupby("iteration").shift(-1)
+    df["wall"] = (following["time"] - df["time"]).dt.total_seconds()
+    # only consecutive hours (the last line of an iteration is 36:00, which has no successor)
+    return df[following["hour"] == df["hour"] + 1][["iteration", "hour", "wall"]]
+
+
+def hourly(runs: pd.DataFrame, pct: int, experiment: str, variant: str = "", routers: str | None = None,
+           parts: int = 128) -> pd.DataFrame:
+    """RTR per simulated hour of one setting: median and min-max over iterations 1-2 of both repetitions."""
+    m = ((runs["experiment"] == experiment) & (runs["pct"] == pct) & (runs["parts"] == parts)
+         & (runs["variant"].fillna("") == variant))
+    if routers is not None:
+        m &= runs["routers"].fillna("") == routers
+    if not m.any():
+        return pd.DataFrame(columns=["hour", "rtr", "rtr_min", "rtr_max"])
+    walls = pd.concat([hour_walls(path) for path in runs.loc[m, "path"]])
+    walls = walls[walls["iteration"].isin([1, 2])]
+    walls["rtr"] = 3600 / walls["wall"]
+    return walls.groupby("hour")["rtr"].agg(rtr="median", rtr_min="min", rtr_max="max").reset_index()
+
+
+def rtr_per_hour_routers(runs: pd.DataFrame, rtr: pd.DataFrame) -> plt.Figure:
+    with plt.rc_context(STYLE):
+        fig, ax = plt.subplots(figsize=(FULL_WIDTH / 2, 2.8))
+        pct = 10
+        series = [(hourly(runs, pct, "norouters"), REFERENCE["norouters"]["color"],
+                   REFERENCE["norouters"]["linestyle"])]
+        series += [(hourly(runs, pct, "routers-scaling", "inveh", r), c, "-") for r, c in ROUTER_COLORS.items()]
+        series += [(hourly(runs, pct, "routers-sync", "", "1x24"), REFERENCE["sync"]["color"],
+                    REFERENCE["sync"]["linestyle"])]
+        for g, color, linestyle in series:
+            if not g.empty:
+                line(ax, g, "hour", color, linestyle=linestyle, marker=None)
+        ax.set_xticks(range(0, 37, 6))
+        ax.set_xlim(0, 36)
+        ax.set_xlabel("Simulated hour")
+        rtr_ticks(ax)
+        ax.set_ylabel("RTR of the hour")
+        # as in rtr_vs_parts_routers: references left, router configurations right
+        handles = [Line2D([], [], color=REFERENCE[k]["color"], linestyle=REFERENCE[k]["linestyle"],
+                          label=REFERENCE[k]["label"]) for k in ("sync", "norouters")]
+        handles += [Line2D([], [], color=c, label=ROUTER_LABELS[r]) for r, c in ROUTER_COLORS.items() if r != "1x1"]
+        fig.legend(handles=handles, ncols=2, loc="lower center", bbox_to_anchor=(0.5, 1.0), handlelength=2.6)
+        fig.tight_layout()
+        setting_note(fig, rtr[rtr["experiment"].isin(["routers-scaling", "routers-sync", "norouters"])
+                              & (rtr["parts"] == 128) & (rtr["pct"] == pct)])
+    return fig
+
+
 def figures(runs: pd.DataFrame) -> dict[str, plt.Figure]:
     rtr = summary(runs)
     return {"rtr_vs_parts_routers": rtr_vs_parts_routers(rtr),
+            "rtr_per_hour_routers": rtr_per_hour_routers(runs, rtr),
             "rtr_steps": rtr_steps(rtr),
             "rtr_vs_infodelay": rtr_vs_infodelay(rtr)}
 
