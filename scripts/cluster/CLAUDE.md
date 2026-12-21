@@ -1085,6 +1085,62 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
         (10pct).
       - **Submitted** on 2026-12-19 with the user's go (cluster repo at 0aaaef6, binary `cedd8245da40`, matsim-rust
         57614395): jobs 9778294-9778308 (even numbers), output in `output/experiments/submit-routers-sync.log`.
+    - **`routers-costs` (4.D) and the references without routers** (2026-12-19, the user asked for them):
+      - **Grid:** pct 1/10 × partitions 16/128 (thinned from 16/64/128/192 at the user's wish), two repetitions.
+      - **`routers-costs`:** no stop delays (`[run_env] STOP_DELAY_LINES = ""`), routers 8x24 (1pct) / 12x24
+        (10pct); variants `snapshots` (no `--pretrip`, no requests), `no-versions` (`--pretrip --no-versions
+        --early-requests 60`) and `versions` (as `inveh` of routers-scaling). 24 runs, limits 30/40 min.
+      - **`norouters-delays` / `norouters`:** settings `cluster-pt-norouters.toml` (`run-sim.sh`, one node, trips
+        writer), with and without the stop delays of routers-scaling. 8 runs each, limits 20/30 min.
+      - **Steps per partition count:** norouters, snapshots, no-versions, versions, routers-scaling inveh (with
+        delays); norouters-delays is the counterpart of the last without routers.
+      - **Submitted** with the user's go (cluster repo at 02027d1, binary `cedd8245da40`): routers-costs jobs
+        9778345-9778391 (odd numbers), norouters-delays 9778393-9778400, norouters 9778401-9778408, output in
+        `output/experiments/submit-{routers-costs,norouters-delays,norouters}.log`.
+    - **Results of phase 4** (2026-12-21, the user asked for them):
+      - **State:** all 136 runs exit 0, no panic, every router logged "Timetable stream ended" (no-versions has no
+        stream). Fetched to runs-svn (svn add, not committed). Request and timetable logs of repetition 1 at 128
+        partitions (and of routers-sync, routers-infodelay, routers-costs) in the gitignored `output/cluster/phase4`
+        (1.7 GB). The numbers below are from scratchpad scripts (`load.rust_phases`; RTR = median of iterations 1-2,
+        mean of the two repetitions; the request statistics from the router logs are not in a module).
+      - **Figures** (2026-12-21, the user asked for them): `uv run --group analysis python -m iterations.phase4` in
+        `src/main/python` writes `rtr_vs_parts_routers` (4.A, 4.A', 4.B), `rtr_steps` (4.D) and `rtr_vs_infodelay`
+        (4.C) to `plots/iterations-vs-dsim/phase4/`. The repetitions are pooled as in phase2.py (median of the four
+        values of iterations 1-2), so the labels differ by up to 1 % from the numbers below. Router configurations are
+        an ordinal blue ramp (validated), pct the usual blue and aqua. Wishes of the user (2026-12-21): `rtr_steps` in
+        one panel with points joined by lines, log y (pct hue, light at 16 and dark at 128 partitions, slanted x labels,
+        only the first and last point of each line labeled, in one column left and one right of the lines, no
+        ranges, no point for norouters-delays); a bar chart was less expressive, and the user also saw sketches of a
+        dot plot, stacked wall time, factors per step and a dumbbell chart and chose the lines. No changes from step to
+        step at the segments: tried with and without frames, the user found it too much. `rtr_vs_infodelay`
+        without the variant g120-lead-g (the user did not find it understandable). `rtr_vs_parts_routers` only with
+        1x24 and 8x24 at 16-128 partitions (the user's choice: 1x1 is as slow as synchronous, 192 partitions add
+        nothing, 12x24 is about as fast as 8x24 and is a `\pauli{}` note in the paper under "Results Async
+        Replanning"), and without the variant no-inveh (4.A', also the user's choice); labels in one column right of
+        128 partitions, and double arrows with the factors synchronous -> 8x24 -> no routers. The key message for the
+        user: asynchronous routing clearly beats synchronous.
+      - **RTR, 1pct / 10pct at 128 partitions:** norouters 41.2k / 12.7k, norouters-delays 44.6k / 12.3k (delays
+        without routers cost nothing), snapshots 32.6k / 9.63k, no-versions 8.91k / 4.70k, versions 6.01k / 3.30k,
+        routers-scaling inveh with delays 5.24k (8x24) / 2.39k (12x24). At 16 partitions: 35.7k / 4.67k, 27.7k /
+        3.76k, 8.34k / 3.18k, 6.20k / 2.72k, 5.32k / 1.86k. partitioning-schedule-v2 (older binary) matches norouters.
+      - **Routers:** 1pct 1x1 0.41-0.43k, 1x24 4.5-4.9k, 8x24 5.1-5.5k, 12x24 5.1-5.6k; 10pct 1x24 0.69-0.74k,
+        8x24 1.8-2.25k, 12x24 1.86-2.39k. With routers the RTR hardly depends on the partitions (10pct at 16 lower,
+        where the loop itself is slow).
+      - **Rerouting in the vehicle:** +5 % requests (1pct 63.9k instead of 60.7k per iteration, 10pct 649k instead of
+        622k); RTR 2-8 % lower at 1pct, the same at 10pct.
+      - **Synchronous (1x24):** 1pct 0.40-0.42k, 10pct 82-84 (5,200 s per run). Async with 1x24 is 11-12 (1pct) and
+        8-9 (10pct) times as fast; the best async runs 13 and 29 times.
+      - **Information delay (128):** 1pct g0 2.20k, g120 5.24k, g300 8.64k, g600 11.1k; 10pct 1.09k, 2.39k, 2.71k,
+        2.78k (at 10pct the routers saturate from g300 on: routing queue > 1 ms for 17-18 % of the requests). Lead g
+        instead of Δ + g: 5.44k against 5.24k, 2.44k against 2.39k (within the spread).
+      - **Why delays slow the routed runs** (versions 3.30k -> no-inveh with delays 2.40k at 10pct): the deltas are
+        cheap (one per snapshot either way; applying one with delays 0.11-0.14 ms), requests and routing times are the
+        same, but requests with slack 0 rise from 0.12 % to 0.50 % (10pct, 0.16 % to 0.60 % at 1pct). About 2.4k
+        more blocking requests at about 6 ms explain the +14.7 s of the loop (1pct: +270, +1.5 s).
+      - **Routing:** mean 6.0-6.6 ms (p95 25-26), no-versions 4.5-5.0 ms. Routing per iteration summed over the
+        threads: 1pct 0.4k s, 10pct 3.9-4.1k s, i.e. 2.2 s and 13.7 s per thread against loops of 24 s and 55 s: the
+        routers are not busy, the simulation waits for single late answers. Requests that failed: only early requests
+        for departures after the end of the simulation (e.g. 131,998 s), whose snapshot never comes; nobody waits.
 - `cpu-genoa:test` (checked 2026-12-14): 10 nodes (genoa1001-1010), at most 8 nodes and 1 h per job, QoS
   `testpartqos` with at most 1 running job per user. `normal` (cpu-genoa) allows 32 running and 500 submitted jobs per
   user.
