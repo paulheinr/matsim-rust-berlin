@@ -1143,7 +1143,11 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
         it, after the plot `3_rtr_per_hour_mobsim_d.png` in the gitignored `output/cluster/plots-explore/`): the RTR of
         every simulated hour at 10 % (only, the user's choice) and 128 partitions for the lines of
         `rtr_vs_parts_routers`, from the hourly lines "#0 of Qsim at HH:00" of rank 0 in the fetched Slurm logs
-        (`log_process_0.txt` is not fetched).
+        (`log_process_0.txt` is not fetched). In a flat panel below (2026-12-21, the user asked for it; a second y
+        axis over the lines was hard to read): the routing requests sent per simulated hour (`now` in the request
+        logs, iteration 1) of routers-scaling inveh 8x24 r1, read from the gitignored `output/cluster/phase4`
+        (`--requests`; its request and timetable logs fetched by rsync on 2026-12-21, 179 MB). 648,901 requests per
+        iteration, the same in every hour as with 12x24.
       - **RTR, 1pct / 10pct at 128 partitions:** norouters 41.2k / 12.7k, norouters-delays 44.6k / 12.3k (delays
         without routers cost nothing), snapshots 32.6k / 9.63k, no-versions 8.91k / 4.70k, versions 6.01k / 3.30k,
         routers-scaling inveh with delays 5.24k (8x24) / 2.39k (12x24). At 16 partitions: 35.7k / 4.67k, 27.7k /

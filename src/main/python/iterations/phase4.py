@@ -14,7 +14,12 @@ repetitions of a setting are pooled: RTR = median of iterations 1-2 of both, ban
   right of it give the factors synchronous -> fastest routers -> no routers.
 - rtr_per_hour_routers: the RTR of every simulated hour (3600 s / wall time of the hour) at 10 % and 128 partitions,
   for the lines of rtr_vs_parts_routers (only 10 %, the user's choice). From the hourly lines "#0 of Qsim at HH:00"
-  of rank 0 in the Slurm log.
+  of rank 0 in the Slurm log. In a flat panel below, sharing the x axis, the routing requests sent in every simulated
+  hour (by `now` of the request logs, iteration 1; iterations 1 and 2 are identical without innovation). They come
+  from one run with routers (routers-scaling inveh, repetition 1, 8x24 if its logs are there, else 12x24): the
+  requests depend on the plans and delays, not on the routers (8x24 and 12x24 are identical in every hour,
+  synchronous differs by 0.5 % in all). The request logs are not in runs-svn but in the gitignored REQUEST_LOGS
+  (--requests); without them the panel is left out.
 - rtr_steps (4.D): what each part of the routing costs, one line per pct and partition count (light: 16, dark: 128
   partitions) over the steps, each of which adds to the one before: no routers (norouters), routers with snapshots
   only, requests without versions, requests with versions (all three routers-costs, without delays), and requests with
@@ -61,6 +66,11 @@ REFERENCE = {"norouters": {"color": "#8a8984", "linestyle": (0, (4, 2)), "marker
 STEP_COLORS = {(1, 16): "#6aabf1", (1, 128): "#1757ac", (10, 16): "#2fbd88", (10, 128): "#08704b"}
 STEPS = ["No within-day routing", "Snapshots", "Requests", "+ versions", "+ delays"]
 PARTS = [16, 64, 128]
+# Request logs of the routers (routers/<node>/requests.csv.gz per run), fetched by rsync, not in runs-svn
+REQUEST_LOGS = Path(__file__).resolve().parents[4] / "output/cluster/phase4"
+# The requests per hour in their own panel of rtr_per_hour_routers: neutral, as context of the RTR lines and not a
+# series to compare with them
+REQUEST_COLOR = MUTED
 # Hourly line of rank 0 in the Slurm log; with routers, srun --label puts "0: " in front
 HOUR_LINE = re.compile(r"^(?:\d+: )?(\S+Z)\s+INFO run\{rank=0 iteration=(\d+)\}: .*#0 of Qsim at (\d+):00;")
 
@@ -274,10 +284,35 @@ def hourly(runs: pd.DataFrame, pct: int, experiment: str, variant: str = "", rou
     return walls.groupby("hour")["rtr"].agg(rtr="median", rtr_min="min", rtr_max="max").reset_index()
 
 
-def rtr_per_hour_routers(runs: pd.DataFrame, rtr: pd.DataFrame) -> plt.Figure:
+def requests_per_hour(logs: Path, pct: int, parts: int = 128) -> pd.Series:
+    """Routing requests per simulated hour (by `now`) in iteration 1 of one run of routers-scaling inveh, empty if no
+    request logs are there."""
+    for routers in ("8x24", "12x24", "1x24"):
+        files = sorted(logs.glob(f"routers-scaling/runs/{pct}pct_*_p{parts}_*_variant-inveh_routers-{routers}_r1"
+                                 "/routers/*/requests.csv.gz"))
+        if files:
+            df = pd.concat([pd.read_csv(f, usecols=["now", "iteration"]) for f in files])
+            return (df.loc[df["iteration"] == 1, "now"] // 3600).astype(int).value_counts().sort_index()
+    return pd.Series(dtype=int)
+
+
+def rtr_per_hour_routers(runs: pd.DataFrame, rtr: pd.DataFrame, logs: Path = REQUEST_LOGS) -> plt.Figure:
+    pct = 10
+    requests = requests_per_hour(logs, pct)
     with plt.rc_context(STYLE):
-        fig, ax = plt.subplots(figsize=(FULL_WIDTH / 2, 2.8))
-        pct = 10
+        if requests.empty:
+            fig, ax = plt.subplots(figsize=(FULL_WIDTH / 2, 2.8))
+            bottom = ax
+        else:
+            # the requests in a flat panel below, sharing the x axis, instead of a second y axis over the RTR lines
+            fig, (ax, bottom) = plt.subplots(2, 1, sharex=True, figsize=(FULL_WIDTH / 2, 3.3),
+                                             gridspec_kw={"height_ratios": [3, 1]})
+            bottom.fill_between(requests.index, requests.values, color=REQUEST_COLOR, alpha=0.2, linewidth=0)
+            bottom.plot(requests.index, requests.values, color=REQUEST_COLOR, linewidth=1)
+            bottom.set_ylim(0, requests.max() * 1.15)
+            bottom.yaxis.set_major_locator(FixedLocator([0, 30e3, 60e3]))
+            bottom.yaxis.set_major_formatter(lambda y, _: f"{y / 1e3:g}k" if y else "0")
+            bottom.set_ylabel("Requests")
         series = [(hourly(runs, pct, "norouters"), REFERENCE["norouters"]["color"],
                    REFERENCE["norouters"]["linestyle"])]
         series += [(hourly(runs, pct, "routers-scaling", "inveh", r), c, "-") for r, c in ROUTER_COLORS.items()]
@@ -286,9 +321,9 @@ def rtr_per_hour_routers(runs: pd.DataFrame, rtr: pd.DataFrame) -> plt.Figure:
         for g, color, linestyle in series:
             if not g.empty:
                 line(ax, g, "hour", color, linestyle=linestyle, marker=None)
-        ax.set_xticks(range(0, 37, 6))
-        ax.set_xlim(0, 36)
-        ax.set_xlabel("Simulated hour")
+        bottom.set_xticks(range(0, 37, 6))
+        bottom.set_xlim(0, 36)
+        bottom.set_xlabel("Simulated hour")
         rtr_ticks(ax)
         ax.set_ylabel("RTR of the hour")
         # as in rtr_vs_parts_routers: references left, router configurations right
@@ -297,15 +332,16 @@ def rtr_per_hour_routers(runs: pd.DataFrame, rtr: pd.DataFrame) -> plt.Figure:
         handles += [Line2D([], [], color=c, label=ROUTER_LABELS[r]) for r, c in ROUTER_COLORS.items() if r != "1x1"]
         fig.legend(handles=handles, ncols=2, loc="lower center", bbox_to_anchor=(0.5, 1.0), handlelength=2.6)
         fig.tight_layout()
+        fig.align_ylabels([ax, bottom])
         setting_note(fig, rtr[rtr["experiment"].isin(["routers-scaling", "routers-sync", "norouters"])
                               & (rtr["parts"] == 128) & (rtr["pct"] == pct)])
     return fig
 
 
-def figures(runs: pd.DataFrame) -> dict[str, plt.Figure]:
+def figures(runs: pd.DataFrame, logs: Path = REQUEST_LOGS) -> dict[str, plt.Figure]:
     rtr = summary(runs)
     return {"rtr_vs_parts_routers": rtr_vs_parts_routers(rtr),
-            "rtr_per_hour_routers": rtr_per_hour_routers(runs, rtr),
+            "rtr_per_hour_routers": rtr_per_hour_routers(runs, rtr, logs),
             "rtr_steps": rtr_steps(rtr),
             "rtr_vs_infodelay": rtr_vs_infodelay(rtr)}
 
@@ -314,6 +350,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data", default=DATA_ROOT, help="runs-svn directory with the experiments")
     parser.add_argument("--out", default=OUT_DIR / "phase4", help="directory for the figures")
+    parser.add_argument("--requests", default=REQUEST_LOGS, type=Path,
+                        help="directory with the fetched request logs of the routers (routers-scaling/runs/...)")
     args = parser.parse_args()
 
     experiments = [e for e in EXPERIMENTS if (Path(args.data) / e / "runs.csv").exists()]
@@ -323,7 +361,7 @@ def main():
     for column in ("variant", "routers"):
         if column not in runs:
             runs[column] = ""
-    for name, fig in figures(runs).items():
+    for name, fig in figures(runs, args.requests).items():
         for path in save(fig, name, Path(args.out)):
             print(f"Written {path}")
         plt.close(fig)
