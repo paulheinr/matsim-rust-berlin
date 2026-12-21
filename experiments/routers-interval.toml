@@ -1,0 +1,49 @@
+# Phase 4: the snapshot interval Δ at 128 partitions and g = 120. The controls (Δ = 60) are the runs of routers-scaling
+# with variant inveh at 128 partitions and 8x24 routers.
+#
+#   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-pt-routers.toml submit experiments/routers-interval.toml --dry-run
+
+comment = """
+Phase 4: rust with external pt routers on Berlin v7.1, 128 partitions, 1pct and 10pct with 8x24 routers. Variants
+d30, d120 and d600: snapshot interval Δ = 30, 120 and 600 s, with g = 120 s. Δ sets how often the simulation sends a
+snapshot of the timetable to the routers, the preplanning horizon of --pretrip (Δ + g) and the lead of the rerouting in
+the vehicle (Δ + g, --in-vehicle-before-snapshot). The controls (Δ = 60) are the runs of routers-scaling with variant
+inveh at 128 partitions and 8x24 routers (binary of matsim-rust 65dc1c93; this one is 57614395, which adds only #375,
+the synchronous mode of the rerouting in the vehicle, not used here).
+Common to all runs: pt config (transit vehicles, global sync), metis-minconn-const, three iterations without
+innovation (RTR the median of iterations 1-2), queue/FIFO, scoring on, events off, trips written. Routing before the
+trip (--pretrip), early requests with a tolerance of 60 s (before the predicted departure at most g), rerouting in the
+vehicle. Stop delays per line from input/pt-delays/stop-delay-lines.csv, seed 1, no delay recovery. Router jar
+693c13b. Two repetitions.
+"""
+
+iterations = 3
+repetitions = 2
+extra_args = [
+    # no new plans: innovation is off from the first replanning on, SelectExpBeta keeps the only plan of each person
+    "--set", "replanning.fraction_of_iterations_to_disable_innovation=0",
+    "--pretrip", "--information-delay", "120", "--early-requests", "60",
+    "--in-vehicle-rerouting", "--in-vehicle-before-snapshot",
+    "--stop-delay-mean", "181.4", "--stop-delay-seed", "1",
+]
+
+# routers-scaling at 128 partitions with 8x24: about 3 min at 1pct and 14 min at 10pct (Δ = 60)
+[time_limit]
+"1" = "00:30:00"
+"10" = "00:45:00"
+
+[variants]
+d30 = ["--interval", "30"]
+d120 = ["--interval", "120"]
+d600 = ["--interval", "600"]
+
+[[grid]]
+pct = [1, 10]
+parts = [128]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [false]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = ["d30", "d120", "d600"]
+routers = ["8x24"]

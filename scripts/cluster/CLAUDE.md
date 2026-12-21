@@ -1079,6 +1079,19 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
         (`cedd8245da40`, matsim-rust 57614395) is newer than the one of the first submission (`359371f32d12`,
         65dc1c93); they differ only by #375 (synchronous rerouting, not used here), so submit with `--update-binary`.
         `phase4.py` takes 10pct 8x24 once these runs are fetched (`INFODELAY_ROUTERS`), else 12x24.
+        Submitted on 2026-12-21 with the user's go (cluster repo at 41d2e11, binary `cedd8245da40`): jobs
+        9784225-9784235 (odd numbers), output in `output/experiments/submit-routers-infodelay-8x24.log`.
+    - **`routers-interval`** (prepared 2026-12-21, the user asked for it; Δ was 60 in all runs before):
+      - **Grid:** 1pct and 10pct, 128 partitions, routers 8x24, g = 120, variants d30, d120 and d600 (`--interval`);
+        otherwise the arguments of routers-scaling inveh, whose runs at 128 partitions with 8x24 are the controls
+        (Δ = 60). Two repetitions, 12 runs, limits 30 min (1pct) and 45 min (10pct).
+      - **What Δ changes:** only the simulation knows it (the routers take every snapshot they get). It sets how
+        often snapshots go out, the horizon of `--pretrip` (Δ + g) and the lead of `--in-vehicle-before-snapshot`
+        (Δ + g); a request uses the snapshot of (departure - g) / Δ rounded down.
+      - **Local check** (1pct, 8 partitions, 1 router with 4 threads, iteration 0 until 10:00, gitignored
+        `output/integration/berlin-delays/interval-check-d{600,30}`): both exit 0 in 48-49 s, no contract violation,
+        "Timetable stream ended". Lead median 720 s and 150 s; snapshots 0-79 and 0-1593. Requests 18,542 and 17,890,
+        failed only 41 and 25 for departures after the end of the run (from 37,336 s and 36,182 s on).
     - **`routers-sync` (4.B):**
       - **Code:** `InVehicleRerouting::synchronous` (matsim-vsp/matsim-rust#375, merged as 57614395) and
         `berlin_iterations_v7 --synchronous` (horizon 0 for all pt trips; passengers decide at the same departure as
