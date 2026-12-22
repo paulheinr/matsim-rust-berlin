@@ -18,36 +18,49 @@ import java.nio.file.Path;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 import java.util.zip.GZIPOutputStream;
 
 /**
  * One line per finished routing request (answered or failed) in a gzipped CSV file, with the durations of the request.
  * Requests are finished by several threads, so {@link #record} is synchronized. {@link #OFF} records nothing.
+ * <p>
+ * The columns {@code pt_line} to {@code pt_egress_stop} describe the first pt leg of the answer, {@code pt_legs} all of
+ * them, see {@link #ptLegs}. {@code pt_legs} makes the file about 30 % larger and can be left empty.
  */
 final class RequestLog implements AutoCloseable {
     private static final Logger log = LogManager.getLogger(RequestLog.class);
 
-    static final RequestLog OFF = new RequestLog(null);
+    static final RequestLog OFF = new RequestLog(null, false);
 
     static final String HEADER = "request_id,person,departure_time,now,iteration,snapshot_id,from_link,to_link,mode,status,"
             + "wait_ms,routing_ms,total_ms,pt_line,pt_route,pt_boarding,pt_access_stop,pt_egress_stop,arrival,"
-            + "arrival_ns,start_ns,ready_ns,routing_start_ns,sent_ns";
+            + "arrival_ns,start_ns,ready_ns,routing_start_ns,sent_ns,pt_legs";
 
     private final BufferedWriter writer;
+    private final boolean writePtLegs;
     private boolean closed;
 
-    private RequestLog(BufferedWriter writer) {
+    private RequestLog(BufferedWriter writer, boolean writePtLegs) {
         this.writer = writer;
+        this.writePtLegs = writePtLegs;
     }
 
     /**
-     * Creates {@code file} (gzip) and writes the header.
+     * Creates {@code file} (gzip) and writes the header. All columns are filled.
      */
     static RequestLog open(Path file) throws IOException {
+        return open(file, true);
+    }
+
+    /**
+     * Like {@link #open(Path)}; without {@code writePtLegs}, the column {@code pt_legs} stays empty.
+     */
+    static RequestLog open(Path file, boolean writePtLegs) throws IOException {
         BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new GZIPOutputStream(Files.newOutputStream(file)), StandardCharsets.UTF_8));
         writer.write(HEADER);
         writer.newLine();
-        return new RequestLog(writer);
+        return new RequestLog(writer, writePtLegs);
     }
 
     /**
@@ -92,7 +105,8 @@ final class RequestLog implements AutoCloseable {
                 versioned ? Integer.toString(version.getIteration()) : "", versioned ? Long.toString(version.getSnapshotId()) : "",
                 request.getFromLinkId(), request.getToLinkId(), request.getMode(), status == null ? "ok" : status.name(),
                 millis(waitNs), millis(routingNs), millis(totalNs), pt[0], pt[1], pt[2], pt[3], pt[4], arrival,
-                unix(stamps.arrival()), unix(stamps.start()), unix(stamps.ready()), unix(stamps.routingStart()), unix(stamps.sent()));
+                unix(stamps.arrival()), unix(stamps.start()), unix(stamps.ready()), unix(stamps.routingStart()), unix(stamps.sent()),
+                writePtLegs && response != null ? ptLegs(response) : "");
         StringBuilder line = new StringBuilder();
         for (String field : fields) {
             line.append(escape(field)).append(',');
@@ -122,6 +136,19 @@ final class RequestLog implements AutoCloseable {
         } catch (IOException e) {
             log.warn("Could not close the request log: {}", e.toString());
         }
+    }
+
+    /**
+     * The pt legs of the answer in travel order, separated by {@code ;}. The fields of a leg, separated by {@code |}:
+     * line, route, access stop, egress stop, and in seconds the arrival at the access stop, the boarding time and the
+     * arrival at the egress stop, all as expected by the router. Empty without pt legs.
+     */
+    private static String ptLegs(Response response) {
+        return response.getLegsList().stream().filter(Leg::hasPtRoute).map(leg -> {
+            PtRouteDescription d = leg.getPtRoute().getInformation();
+            return String.join("|", d.getTransitLineId(), d.getTransitRouteId(), d.getAccessFacilityId(), d.getEgressFacilityId(),
+                    seconds(leg.getDepTimeNs()), seconds(d.getBoardingTimeNs()), seconds(leg.getDepTimeNs() + leg.getTravTimeNs()));
+        }).collect(Collectors.joining(";"));
     }
 
     private static String unix(Long nanoTime) {

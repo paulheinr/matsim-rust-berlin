@@ -72,6 +72,11 @@ public final class RoutingServer implements MATSimAppCommand {
     @Option(names = "--request-log", description = "Write one line per routing request with its durations to <output>/requests.csv.gz.")
     private boolean requestLog;
 
+    @Option(names = "--request-log-pt-legs", negatable = true, defaultValue = "true", fallbackValue = "true",
+            description = "Write all pt legs of each answer to the column pt_legs of the request log, which makes it about 30 %% larger "
+                    + "(default: ${DEFAULT-VALUE}).")
+    private boolean requestLogPtLegs;
+
     @Option(names = "--timetable-log", description = "Write one line per timetable delta and iteration start with its timestamps to "
             + "<output>/timetable.csv.gz.")
     private boolean timetableLog;
@@ -98,7 +103,7 @@ public final class RoutingServer implements MATSimAppCommand {
         log.info("Starting router with config {}, output {}, {} threads, port {}", config, output, threads, port);
         Config matsimConfig = prepareConfig(ConfigUtils.loadConfig(config), output);
 
-        RequestLog requests = requestLog ? RequestLog.open(output.resolve(REQUEST_LOG_FILE)) : RequestLog.OFF;
+        RequestLog requests = requestLog ? RequestLog.open(output.resolve(REQUEST_LOG_FILE), requestLogPtLegs) : RequestLog.OFF;
         TimetableLog timetable = timetableLog ? TimetableLog.open(output.resolve(TIMETABLE_LOG_FILE)) : TimetableLog.OFF;
         Running router = start(matsimConfig, new InetSocketAddress(port), threads, requests, timetable);
         Runtime.getRuntime().addShutdownHook(new Thread(router::stop, "router-jvm-shutdown"));
