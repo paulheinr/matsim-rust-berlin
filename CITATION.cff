@@ -8,4 +8,4 @@ title: "RustQSim Berlin Scenario"
 version: 1.0.0
 doi: 10.5281/zenodo.19731191
 date-released: 2026-04-24
-url: "https://github.com/paulheinr/parallel-qsim-berlin"
+url: "https://github.com/paulheinr/matsim-rust-berlin"

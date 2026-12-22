@@ -12,7 +12,7 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
   ask the user to run `ssh hlrn-genoa` once in their terminal. `ssh -O check hlrn-genoa` shows the shared connection.
 - Never read, copy or upload private keys. Never store svn or git credentials on the cluster.
 - `git push` of this repo over the HTTPS remote fails from my shell (no access to the keychain credentials). Pushing to
-  `git@github.com:paulheinr/parallel-qsim-berlin.git` over SSH works (outside the sandbox), then `git fetch origin`.
+  `git@github.com:paulheinr/matsim-rust-berlin.git` over SSH works (outside the sandbox), then `git fetch origin`.
 
 ## Layout
 
