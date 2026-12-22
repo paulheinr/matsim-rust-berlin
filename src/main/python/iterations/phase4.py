@@ -20,6 +20,18 @@ repetitions of a setting are pooled: RTR = median of iterations 1-2 of both, ban
   requests depend on the plans and delays, not on the routers (8x24 and 12x24 are identical in every hour,
   synchronous differs by 0.5 % in all). The request logs are not in runs-svn but in the gitignored REQUEST_LOGS
   (--requests); without them the panel is left out.
+- budget_vs_response: when the simulation has to wait for a router. For every request of iteration 1 (10 %, 128
+  partitions, routers-scaling inveh 8x24 r1), the wall-clock slack (x: wall time from the arrival of the request at the
+  router until the simulation reaches its departure, the time the simulation gives the request without waiting) against
+  the routing duration (y: arrival until the answer is sent, so with queue and waiting for the version), as a 2D histogram
+  on log axes. Above the diagonal the answer comes late and the simulation, which runs in lockstep with global sync,
+  stands until it arrives. Requests with slack 0 (sent at the departure itself) have no budget; they are a column of
+  their own left of an axis break. Everything is measured on the clock of the router that answered, from its request
+  log alone: with global sync all partitions are at the same sim time, so the earliest arrival of a request with
+  `now` = t tells when the simulation reached t (wall_at, interpolated between the sim times with requests, made
+  monotone). The budget is wall_at(departure_time) - arrival_ns, the response time sent_ns - arrival_ns. In
+  mobsim-c-trace (TRACE, blocking_recv per request), 98 % of the requests that blocked more than 1 ms were estimated
+  late, and the union of the estimated late intervals was 78 % of the measured blocking.
 - rtr_steps (4.D): what each part of the routing costs, one line per pct and partition count (light: 16, dark: 128
   partitions) over the steps, each of which adds to the one before: no routers (norouters), routers with snapshots
   only, requests without versions, requests with versions (all three routers-costs, without delays), and requests with
@@ -27,10 +39,14 @@ repetitions of a setting are pooled: RTR = median of iterations 1-2 of both, ban
 - rtr_vs_infodelay (4.C): RTR over the information delay g at 128 partitions (routers-infodelay and, for g = 120,
   routers-scaling inveh), routers 8x24 at both pct (INFODELAY_ROUTERS). The variant g120-lead-g of routers-infodelay
   (lead g instead of Δ + g) is not shown.
+- rtr_vs_interval: RTR over the snapshot interval Δ at 128 partitions and g = 120 (routers-interval and, for Δ = 60,
+  routers-scaling inveh), routers 8x24 at both pct, on a log x axis.
 """
 import argparse
 import re
 from pathlib import Path
+
+import numpy as np
 
 import matplotlib
 
@@ -38,6 +54,7 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
+from matplotlib.colors import LinearSegmentedColormap, LogNorm  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.ticker import FixedLocator, NullFormatter  # noqa: E402
 
@@ -45,7 +62,7 @@ from .load import DATA_ROOT, RUN_KEYS, load_phases, load_runs  # noqa: E402
 from .plots import (FULL_WIDTH, MUTED, OUT_DIR, PCT_COLORS, STYLE, TEXT, TITLE, compact, label_points, log_y,  # noqa: E402
                     parts_axis, save, setting_note)
 
-EXPERIMENTS = ["routers-scaling", "routers-sync", "routers-infodelay", "routers-costs", "norouters",
+EXPERIMENTS = ["routers-scaling", "routers-sync", "routers-infodelay", "routers-interval", "routers-costs", "norouters",
                "norouters-delays"]
 # Router configurations in rtr_vs_parts_routers (nodes x threads per node), light to dark with the number of threads:
 # an ordinal ramp of one hue (validated with the dataviz validator, --ordinal, on white; the light end against the gray
@@ -71,6 +88,10 @@ REQUEST_LOGS = Path(__file__).resolve().parents[4] / "output/cluster/phase4"
 # The requests per hour in their own panel of rtr_per_hour_routers: neutral, as context of the RTR lines and not a
 # series to compare with them
 REQUEST_COLOR = MUTED
+# The 2D histogram of budget_vs_response: a sequential ramp to the dark end of the router blues
+REQUEST_CMAP = LinearSegmentedColormap.from_list("requests", ["#e3effc", "#84b9f3", "#338ced", "#0e3d7e"])
+# Columns of the request logs that are unix ns on the clock of the router's node
+NS_COLUMNS = ["arrival_ns", "sent_ns"]
 # Hourly line of rank 0 in the Slurm log; with routers, srun --label puts "0: " in front
 HOUR_LINE = re.compile(r"^(?:\d+: )?(\S+Z)\s+INFO run\{rank=0 iteration=(\d+)\}: .*#0 of Qsim at (\d+):00;")
 
@@ -258,6 +279,42 @@ def rtr_vs_infodelay(rtr: pd.DataFrame) -> plt.Figure:
     return fig
 
 
+def interval(rtr: pd.DataFrame, pct: int) -> pd.DataFrame:
+    p = rtr[(rtr["pct"] == pct) & (rtr["parts"] == 128) & (rtr["routers"] == INFODELAY_ROUTERS[pct])]
+    frames = [pick(p, "routers-interval", f"d{d}").assign(interval=d) for d in (30, 120, 600)]
+    frames.append(pick(p, "routers-scaling", "inveh").assign(interval=60))
+    return pd.concat(frames)
+
+
+def rtr_vs_interval(rtr: pd.DataFrame) -> plt.Figure:
+    with plt.rc_context(STYLE):
+        fig, ax = plt.subplots(figsize=(FULL_WIDTH / 2, 2.6))
+        # the labels of 1 % above and of 10 % below their points (label_points puts some of them on the flat lines)
+        for pct, offset, va in ((1, 8, "bottom"), (10, -8, "top")):
+            color = PCT_COLORS[pct]
+            g = interval(rtr, pct)
+            line(ax, g, "interval", color)
+            for p in g.itertuples():
+                ax.annotate(compact(p.rtr), (p.interval, p.rtr), xytext=(0, offset), textcoords="offset points",
+                            ha="center", va=va, fontsize=6.5, color=TEXT,
+                            bbox=dict(boxstyle="round,pad=0.3", facecolor="white", edgecolor=color, linewidth=0.8))
+        ax.set_xscale("log")
+        ax.xaxis.set_major_locator(FixedLocator([30, 60, 120, 600]))
+        ax.xaxis.set_major_formatter(lambda x, _: f"{x:g}")
+        ax.xaxis.set_minor_locator(FixedLocator([]))
+        ax.set_xlim(22, 820)
+        ax.set_xlabel("Snapshot interval Δ [s]")
+        ax.set_ylabel("RTR")
+        rtr_ticks(ax)
+        ax.margins(y=0.25)
+        handles = [Line2D([], [], color=PCT_COLORS[p], marker="o", markeredgecolor="white",
+                          label=f"{p} %, {ROUTER_LABELS[INFODELAY_ROUTERS[p]]}") for p in (1, 10)]
+        fig.legend(handles=handles, ncols=2, loc="lower center", bbox_to_anchor=(0.5, 1.0))
+        fig.tight_layout()
+        setting_note(fig, rtr[rtr["experiment"].isin(["routers-interval", "routers-scaling"])])
+    return fig
+
+
 def hour_walls(run_dir: Path) -> pd.DataFrame:
     """Wall seconds of every simulated hour of rank 0 (columns iteration, hour, wall) from the Slurm log of a run."""
     rows = [(int(m[2]), int(m[3]), pd.Timestamp(m[1])) for log in run_dir.glob("slurm-*.log")
@@ -288,7 +345,7 @@ def requests_per_hour(logs: Path, pct: int, parts: int = 128) -> pd.Series:
     """Routing requests per simulated hour (by `now`) in iteration 1 of one run of routers-scaling inveh, empty if no
     request logs are there."""
     for routers in ("8x24", "12x24", "1x24"):
-        files = sorted(logs.glob(f"routers-scaling/runs/{pct}pct_*_p{parts}_*_variant-inveh_routers-{routers}_r1"
+        files = sorted(logs.glob(f"routers-scaling/runs/{pct}pct_*_p{parts:03d}_*_variant-inveh_routers-{routers}_r1"
                                  "/routers/*/requests.csv.gz"))
         if files:
             df = pd.concat([pd.read_csv(f, usecols=["now", "iteration"]) for f in files])
@@ -338,12 +395,108 @@ def rtr_per_hour_routers(runs: pd.DataFrame, rtr: pd.DataFrame, logs: Path = REQ
     return fig
 
 
+def ms_label(x: float) -> str:
+    """Tick label of a decade: 0.1, 1, 10, 100, 1k, 10k."""
+    return f"{x / 1e3:g}k" if x >= 1e3 else f"{x:g}"
+
+
+def wall_at(requests: pd.DataFrame):
+    """Function sim time [s] -> wall time [ns, float, relative to the first arrival] when the simulation reached it, from
+    the earliest arrival of each `now` in the request log of one router and iteration (with global sync all
+    partitions are at the same sim time). Kept only where both sim and wall time increase; interpolated in between,
+    NaN outside."""
+    d = requests.groupby("now", as_index=False)["arrival_ns"].min().sort_values("now")
+    d = d[d["arrival_ns"] > d["arrival_ns"].cummax().shift(fill_value=-1)]
+    xs, ys = d["now"].to_numpy(float), d["arrival_ns"].to_numpy(float)
+    return lambda t: np.interp(t, xs, ys, left=np.nan, right=np.nan)
+
+
+def request_budgets(logs: Path, pct: int, parts: int = 128, routers: str = "8x24", iteration: int = 1) -> pd.DataFrame:
+    """Per answered request of one iteration of routers-scaling inveh r1: budget_ms (arrival at the router until the
+    simulation reaches the departure), response_ms (arrival until the answer is sent) and slack0 (sent at the departure
+    itself), all on the clock of the router that answered; empty without request logs."""
+    files = sorted(logs.glob(f"routers-scaling/runs/{pct}pct_*_p{parts:03d}_*_variant-inveh_routers-{routers}_r1"
+                             "/routers/*/requests.csv.gz"))
+    frames = []
+    for f in files:
+        r = pd.read_csv(f, usecols=["departure_time", "now", "iteration", "status"] + NS_COLUMNS,
+                        dtype={c: "Int64" for c in NS_COLUMNS})
+        r = r[(r["iteration"] == iteration) & (r["status"] == "ok")].dropna(subset=NS_COLUMNS)
+        # relative to the first arrival of this router, since float64 cannot hold unix ns exactly
+        base = int(r["arrival_ns"].min())
+        for c in NS_COLUMNS:
+            r[c] = (r[c] - base).astype("float64")
+        dep = wall_at(r)(r["departure_time"].to_numpy(float))
+        frames.append(pd.DataFrame({"budget_ms": (dep - r["arrival_ns"]) / 1e6,
+                                    "response_ms": (r["sent_ns"] - r["arrival_ns"]) / 1e6,
+                                    "slack0": r["departure_time"] == r["now"]}))
+    if not frames:
+        return pd.DataFrame(columns=["budget_ms", "response_ms", "slack0"])
+    return pd.concat(frames, ignore_index=True).dropna()
+
+
+def budget_vs_response(rtr: pd.DataFrame, logs: Path = REQUEST_LOGS) -> plt.Figure | None:
+    r = request_budgets(logs, 10)
+    if r.empty:
+        return None
+    lo, hi = 0.1, 1e4
+    bins = np.logspace(np.log10(lo), np.log10(hi), 81)
+    norm = LogNorm(1, 1e4)
+    # the column of slack 0 left of an axis break, at x in [x0, x1] on the same log axis
+    x0, x1, xmin = 10 ** -1.85, 10 ** -1.45, 10 ** -2
+    with plt.rc_context(STYLE):
+        fig, ax = plt.subplots(figsize=(FULL_WIDTH / 2, 2.9))
+        n = r[~r["slack0"]]
+        counts, _, _ = np.histogram2d(n["budget_ms"].clip(lower=lo), n["response_ms"].clip(lower=lo), bins=[bins, bins])
+        mesh = ax.pcolormesh(bins, bins, np.where(counts > 0, counts, np.nan).T, cmap=REQUEST_CMAP, norm=norm,
+                             rasterized=True)
+        zero = np.histogram(r.loc[r["slack0"], "response_ms"].clip(lower=lo), bins=bins)[0]
+        ax.pcolormesh([x0, x1], bins, np.where(zero > 0, zero, np.nan)[:, None], cmap=REQUEST_CMAP, norm=norm,
+                      rasterized=True)
+        ax.plot([lo, hi], [lo, hi], color=TEXT, linewidth=0.8)
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        ax.set_xlim(xmin, hi)
+        ax.set_ylim(lo, hi)
+        ax.set_aspect("equal")
+        ax.grid(False)
+        # x ticks: 0 for the slack-0 column, then the decades of the budget; a break mark on the axis in between
+        ax.xaxis.set_major_locator(FixedLocator([(x0 * x1) ** 0.5] + [10.0 ** e for e in range(-1, 5)]))
+        ax.xaxis.set_major_formatter(lambda x, _: "0" if x < lo else ms_label(x))
+        ax.yaxis.set_major_formatter(lambda y, _: ms_label(y))
+        ax.xaxis.set_minor_locator(FixedLocator([m * 10.0 ** e for e in range(-1, 4) for m in range(2, 10)]))
+        ax.xaxis.set_minor_formatter(NullFormatter())
+        brk = (x1 * lo) ** 0.5
+        for dx in (0.93, 1.07):
+            ax.plot([brk * dx / 1.06, brk * dx * 1.06], [lo / 1.25, lo * 1.25], color=MUTED, linewidth=0.6,
+                    clip_on=False, zorder=5)
+        # labels along the diagonal (45° on the square axes)
+        ax.annotate("late: the simulation waits", (0.5, 0.5), xytext=(-2, 2), textcoords="offset points", rotation=45,
+                    rotation_mode="anchor", ha="left", va="bottom", fontsize=6.5, color=TEXT, alpha=0.6)
+        ax.annotate("in time", (1.5, 1.5), xytext=(2, -2), textcoords="offset points", rotation=45,
+                    rotation_mode="anchor", ha="left", va="top", fontsize=6.5, color=TEXT, alpha=0.6)
+        late = r["response_ms"] > r["budget_ms"]
+        ax.set_xlabel("Wall-clock slack [ms]")
+        ax.set_ylabel("Routing duration [ms]")
+        # the counts in small print below the x label
+        ax.text(0.5, -0.24, f"{late.sum():,} of {len(r):,} answers late, {(late & r['slack0']).sum():,} of them with "
+                "slack 0", transform=ax.transAxes, ha="center", va="top", fontsize=5.5, color=MUTED)
+        # as high as the square axes
+        bar = fig.colorbar(mesh, cax=ax.inset_axes([1.04, 0, 0.04, 1]), label="Requests")
+        bar.ax.yaxis.set_major_formatter(lambda y, _: ms_label(y))
+        fig.tight_layout()
+        setting_note(fig, rtr[(rtr["experiment"] == "routers-scaling") & (rtr["pct"] == 10) & (rtr["parts"] == 128)])
+    return fig
+
+
 def figures(runs: pd.DataFrame, logs: Path = REQUEST_LOGS) -> dict[str, plt.Figure]:
     rtr = summary(runs)
     return {"rtr_vs_parts_routers": rtr_vs_parts_routers(rtr),
             "rtr_per_hour_routers": rtr_per_hour_routers(runs, rtr, logs),
+            "budget_vs_response": budget_vs_response(rtr, logs),
             "rtr_steps": rtr_steps(rtr),
-            "rtr_vs_infodelay": rtr_vs_infodelay(rtr)}
+            "rtr_vs_infodelay": rtr_vs_infodelay(rtr),
+            "rtr_vs_interval": rtr_vs_interval(rtr)}
 
 
 def main():
@@ -362,6 +515,9 @@ def main():
         if column not in runs:
             runs[column] = ""
     for name, fig in figures(runs, args.requests).items():
+        if fig is None:
+            print(f"Skipped {name}: no request logs in {args.requests}")
+            continue
         for path in save(fig, name, Path(args.out)):
             print(f"Written {path}")
         plt.close(fig)

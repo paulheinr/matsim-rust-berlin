@@ -64,7 +64,8 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
   Since 2026-12-19 (later) `Cargo.lock` pins main 57614395: #375 (`InVehicleRerouting::synchronous`, option
   `--synchronous` of `berlin_iterations_v7`).
   Since 2026-12-22 `Cargo.lock` pins main f847c21d: #376 (`output.profiling.routing_level`: TRACE only for the spans of
-  the routing requests; TRACE no longer panics with in-vehicle rerouting). Not built on the cluster yet.
+  the routing requests; TRACE no longer panics with in-vehicle rerouting). Cluster repo at c2f0545, binary
+  `a865a1eab0e5` (built 2026-12-22, the user's go).
 - matsim-berlin on the cluster (`~/scratch/iterations-rust/matsim-berlin`): branch `ph/v7.1.1-dsim` at bd866a13 since
   2026-11-10, jar `matsim-berlin-7.1-SNAPSHOT-v7.1.1-3-gbd866a1.jar` (MATSim 2027.0-PR5260, `--scoring-config`,
   `TripsAndLegsCsvWriter`), built by the user with `./mvnw clean package -DskipTests`. The older jar of ff27314
@@ -1185,7 +1186,7 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
           slack") against the response time (y, "Routing duration"; names chosen by the user), slack 0 in a column left
           of an axis break, the counts in small print below the x label. 10pct, 128 partitions, 8x24: 4,041 of 648,895 answers late, 2,916
           of them with slack 0.
-        - **`routers-trace` (4.T, prepared 2026-12-21/22, not submitted):** the arguments of variant inveh in
+        - **`routers-trace` (4.T, 2026-12-22):** the arguments of variant inveh in
           `extra_args` (no variant key), settings `cluster-pt-routers.toml`, routers 8x24, pct 1/10 x partitions 16/64/128,
           one repetition, two iterations; 6 jobs of 9 nodes, limits 30 min (1pct) and 1 h (10pct), sum of the limits
           40.5 node hours.
@@ -1201,7 +1202,9 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
             gitignored `output/integration/berlin-delays/routing-trace-check-v2`): loop 17.3 s instead of 16.1 s, 28 MB of
             profiles, requests and plans identical to the control. All 17,703 blocking spans are in the request logs:
             `request_uuid` is the `request_id` as a decimal number. `sim_time` is always -1; take `now` from the log.
-          - Needs on Lise a `git pull` and a build with that matsim-rust. Do not `fetch` it (see the header of the toml).
+          - **Submitted** on 2026-12-22 with the user's go (cluster repo at c2f0545, binary `a865a1eab0e5`): jobs
+            9787214-9787224 (even numbers), output in `output/experiments/submit-routers-trace.log`. Do not `fetch` it (see
+            the header of the toml).
       - **RTR, 1pct / 10pct at 128 partitions:** norouters 41.2k / 12.7k, norouters-delays 44.6k / 12.3k (delays
         without routers cost nothing), snapshots 32.6k / 9.63k, no-versions 8.91k / 4.70k, versions 6.01k / 3.30k,
         routers-scaling inveh with delays 5.24k (8x24) / 2.39k (12x24). At 16 partitions: 35.7k / 4.67k, 27.7k /
