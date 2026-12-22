@@ -1,0 +1,41 @@
+# Effects of the pt delays on passengers who follow their plans (case noinfo of iterations/phase4_traffic.py).
+#
+#   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-pt-norouters.toml submit experiments/delay-effects-noinfo.toml --dry-run
+
+comment = """
+Counterpart of delay-effects without routers: the same five draws of the stop delays (s1-s5), but the agents follow
+their plans and, after a missed connection, wait for the next vehicle of the line. s1 repeats norouters-delays, whose
+trips must be identical. Reference without delays: delay-effects-noinfo-base.
+Common to all delay-effects* experiments: 1pct, pt config (transit vehicles, global sync), metis-minconn-const with 32
+partitions, one iteration (the requests of the three iterations of routers-scaling are identical), queue/FIFO, scoring
+on, events on (zst XML), trips written. Partitions and routers do not change the traffic: trips and legs of phase 4 are
+identical at 16 and 128 partitions and with 1x24 and 8x24 routers. Not for the RTR (events, one repetition).
+"""
+
+iterations = 1
+repetitions = 1
+extra_args = [
+    "--set", "replanning.fraction_of_iterations_to_disable_innovation=0",
+    "--stop-delay-mean", "181.4",  # only for lines without a mean of their own
+]
+
+[time_limit]
+"1" = "00:10:00"
+
+# the seed of the drawn stop delays, not the random seed of the simulation (grid key seed)
+[variants]
+s1 = ["--stop-delay-seed", "1"]
+s2 = ["--stop-delay-seed", "2"]
+s3 = ["--stop-delay-seed", "3"]
+s4 = ["--stop-delay-seed", "4"]
+s5 = ["--stop-delay-seed", "5"]
+
+[[grid]]
+pct = [1]
+parts = [32]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [true]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = ["s1", "s2", "s3", "s4", "s5"]

@@ -1,0 +1,33 @@
+# Reference of delay-effects-noinfo without stop delays.
+#
+#   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-pt-norouters.toml submit experiments/delay-effects-noinfo-base.toml --dry-run
+
+comment = """
+Reference of delay-effects-noinfo: the same without stop delays (as norouters, whose trips must be identical).
+Common to all delay-effects* experiments: 1pct, pt config (transit vehicles, global sync), metis-minconn-const with 32
+partitions, one iteration (the requests of the three iterations of routers-scaling are identical), queue/FIFO, scoring
+on, events on (zst XML), trips written. Partitions and routers do not change the traffic: trips and legs of phase 4 are
+identical at 16 and 128 partitions and with 1x24 and 8x24 routers. Not for the RTR (events, one repetition).
+"""
+
+iterations = 1
+repetitions = 1
+extra_args = [
+    "--set", "replanning.fraction_of_iterations_to_disable_innovation=0",
+]
+
+# no stop delays: the job script passes --stop-delay-lines only if STOP_DELAY_LINES is not empty
+[run_env]
+STOP_DELAY_LINES = ""
+
+[time_limit]
+"1" = "00:10:00"
+
+[[grid]]
+pct = [1]
+parts = [32]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [true]
+traffic = ["queue"]
+link = ["FIFO"]

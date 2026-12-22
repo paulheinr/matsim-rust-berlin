@@ -1,0 +1,53 @@
+# Effects of the pt delays on the passengers, with routing (cases pretrip and invehicle of iterations/phase4_traffic.py).
+#
+#   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-pt-routers.toml submit experiments/delay-effects.toml --dry-run
+
+comment = """
+Effects of the stop delays on the passengers, for missed connections, waiting times and the spread between draws of the
+delays: rust with external pt routers, five seeds of the stop delays (s1-s5) of input/pt-delays/stop-delay-lines.csv.
+Variants no-inveh (routing before the trip) and inveh (and rerouting in the vehicle), with the arguments of
+routers-scaling; s1 repeats its draw, so its trips must be identical. Reference without delays: delay-effects-base;
+without requests: delay-effects-noinfo.
+Common to all delay-effects* experiments: 1pct, pt config (transit vehicles, global sync), metis-minconn-const with 32
+partitions, one iteration (the requests of the three iterations of routers-scaling are identical), queue/FIFO, scoring
+on, events on (zst XML), trips written. Partitions and routers do not change the traffic: trips and legs of phase 4 are
+identical at 16 and 128 partitions and with 1x24 and 8x24 routers. Not for the RTR (events, one repetition).
+"""
+
+iterations = 1
+repetitions = 1
+extra_args = [
+    "--set", "replanning.fraction_of_iterations_to_disable_innovation=0",
+    "--pretrip", "--interval", "60", "--information-delay", "120", "--early-requests", "60",
+    "--stop-delay-mean", "181.4",  # only for lines without a mean of their own
+]
+
+[time_limit]
+"1" = "00:15:00"
+
+# the seed of the drawn stop delays, not the random seed of the simulation (grid key seed)
+[variants]
+no-inveh-s1 = ["--stop-delay-seed", "1"]
+no-inveh-s2 = ["--stop-delay-seed", "2"]
+no-inveh-s3 = ["--stop-delay-seed", "3"]
+no-inveh-s4 = ["--stop-delay-seed", "4"]
+no-inveh-s5 = ["--stop-delay-seed", "5"]
+inveh-s1 = ["--stop-delay-seed", "1", "--in-vehicle-rerouting", "--in-vehicle-before-snapshot"]
+inveh-s2 = ["--stop-delay-seed", "2", "--in-vehicle-rerouting", "--in-vehicle-before-snapshot"]
+inveh-s3 = ["--stop-delay-seed", "3", "--in-vehicle-rerouting", "--in-vehicle-before-snapshot"]
+inveh-s4 = ["--stop-delay-seed", "4", "--in-vehicle-rerouting", "--in-vehicle-before-snapshot"]
+inveh-s5 = ["--stop-delay-seed", "5", "--in-vehicle-rerouting", "--in-vehicle-before-snapshot"]
+
+[[grid]]
+pct = [1]
+parts = [32]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [true]
+traffic = ["queue"]
+link = ["FIFO"]
+variant = [
+    "no-inveh-s1", "no-inveh-s2", "no-inveh-s3", "no-inveh-s4", "no-inveh-s5",
+    "inveh-s1", "inveh-s2", "inveh-s3", "inveh-s4", "inveh-s5",
+]
+routers = ["1x24"]

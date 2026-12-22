@@ -1228,6 +1228,40 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
         threads: 1pct 0.4k s, 10pct 3.9-4.1k s, i.e. 2.2 s and 13.7 s per thread against loops of 24 s and 55 s: the
         routers are not busy, the simulation waits for single late answers. Requests that failed: only early requests
         for departures after the end of the simulation (e.g. 131,998 s), whose snapshot never comes; nobody waits.
+- **Effects of the pt delays on the passengers** (since 2026-12-22, the user asked for it):
+  - **Evaluation:** `uv run --group analysis python -m iterations.phase4_traffic` in `src/main/python`: travel times,
+    transfers and pt modes of norouters-delays (no information), routers-scaling no-inveh and inveh, each against the
+    run without delays that routes the same way (norouters, routers-costs versions). Trips and legs of these runs (128
+    partitions, r1, 1pct and 10pct, 1.3 GB) were fetched by rsync to the gitignored `output/cluster/phase4`. Writes
+    `summary.md` and three figures to `plots/iterations-vs-dsim/phase4/traffic/`.
+  - **Results (10pct, seed 1):** mean additional travel time per pt trip 236 / 177 / 124 s, in all 26.1k / 20.0k / 14.0k
+    h; stranded persons (still under way at 36:00, their later trips are missing in the trips file) 755 / 376 / 41.
+    Pt modes shift by at most 2 % (regional trains -1.9 % boardings).
+  - **Independent of partitions and routers:** the sorted trips and legs at 1pct are identical (sha256) at 16 and 128
+    partitions and with 1x24 and 8x24 routers; the requests of iterations 0, 1 and 2 are identical.
+  - **`delay-effects`, `delay-effects-base`, `delay-effects-noinfo`, `delay-effects-noinfo-base`** (prepared
+    2026-12-22, not submitted): 1pct with events, one iteration, 32 partitions, routers 1x24, five seeds of the stop
+    delays, for missed connections, waiting times and the spread between draws. 11 runs on 2 nodes (limit 15 min) and 6
+    on one node (limit 10 min), sum of the limits 6.5 node hours. The runs with seed 1 and the two bases must give the
+    trips of routers-scaling, norouters-delays, routers-costs and norouters.
+  - **Local check** (Mac, 8 partitions, one iteration, seed 1; gitignored
+    `output/integration/berlin-delays/delay-effects-check-{noinfo,inveh}`): 30 s and 87 s, no panic; the sorted trips and
+    legs are identical to those of norouters-delays and routers-scaling inveh on Lise.
+  - **Planned against actual boarding:** `boardingTime` in the experienced plans is the actual boarding time.
+    `output_plans` keeps the calibrated plan, also with routers, so it is the plan only without requests. With routers,
+    the adopted route is only in the answers. Since 2026-12-22 the last column `pt_legs` of `requests.csv.gz` has all
+    their pt legs (format in `RequestLog.ptLegs`), on by default and switched off by `--no-request-log-pt-legs` in
+    `ROUTER_ARGS` (then empty; it makes the gzipped file 29 % larger at 1pct, 7.1 instead of 5.5 MB). Router jar
+    `parallel-qsim-berlin-1.0-a83d615.jar` (sha256 13499a1938a1, built locally from a clean clone on 2026-12-22, because
+    uncommitted changes add `-dirty` to the name; not on the cluster yet).
+  - **Local check of `pt_legs`** (1pct, seed 1, inveh; gitignored
+    `output/integration/berlin-delays/delay-effects-check-ptlegs`): the planned route of a trip is the last answer
+    before its departure, and an in-vehicle answer replaces the legs after the transfer stop. Lines and stops match the
+    experienced plans for all 60,434 trips with a request (820 legs use another route of the same line).
+  - **Missed vehicles:** compare the planned boarding time with the scheduled *arrival* of the boarded vehicle (time -
+    delay of `VehicleArrivesAtFacility`); against the departure, the dwell time looks like a later vehicle. Later than
+    planned = missed: 0.7 % of the first legs, 3.7 % of the transfers, 1.8 % after an in-vehicle answer. A lower
+    bound: if the router expected a delay, a later vehicle can stay unnoticed.
 - `cpu-genoa:test` (checked 2026-12-14): 10 nodes (genoa1001-1010), at most 8 nodes and 1 h per job, QoS
   `testpartqos` with at most 1 running job per user. `normal` (cpu-genoa) allows 32 running and 500 submitted jobs per
   user.
