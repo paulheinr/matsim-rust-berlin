@@ -1,0 +1,55 @@
+# Phase 4, 4.T: the runs of routers-scaling (variant inveh, routers 8x24) with TRACE profiling of the routing requests, to
+# measure how long the simulation blocks on the answers of the routers. This splits the loop of figure A of the waiting
+# (simulation without routers, waiting for slack-0 requests, waiting for other late answers, rest), which so far
+# estimates the waiting from the request logs of the routers.
+#
+#   uv run scripts/cluster/cluster.py --settings scripts/cluster/cluster-pt-routers.toml submit experiments/routers-trace.toml --dry-run
+#
+# Needs a matsim-rust with output.profiling.routing_level (matsim-vsp/matsim-rust#376, main f847c21d).
+#
+# Do not `fetch` it: `fetch` copies instrument/* to runs-svn, and the routing profiles of all ranks are large (from a
+# local run about 100 MB per iteration at 1pct, so about 1 GB at 10pct, as CSV). `collect`, then rsync -z --files-from
+# with the files of [fetch], instrument/*.csv and the request logs of the routers.
+
+comment = """
+Phase 4, 4.T: rust with external pt routers and TRACE profiling of the routing requests only (configs
+berlin-v7.1.<pct>pct.pt.routing-trace.config.yml, the pt configs with output.profiling CSV, level INFO and
+routing_level TRACE). Every partition writes the spans per routing request to instrument/routing_process_<rank>.csv:
+blocking_recv (answers at activities) and blocking_recv_transfer (answers for passengers rerouted in the vehicle), both
+with the request uuid. So the time the simulation blocks on the routers is measured instead of estimated from the
+request logs. The settings of routers-scaling, variant inveh, routers 8 nodes x 24 threads, at 1pct and 10pct with 16, 64
+and 128 partitions, one repetition, two iterations (iteration 1 is the one evaluated, as in the estimate). All other
+spans stay at INFO as in routers-scaling, so the loop should be only slightly slower (local, 1pct, 8 partitions, until
+10:00, one run each: 17.3 s instead of 16.1 s); check the RTR against routers-scaling.
+Common to the runs of phase 4: pt config (transit vehicles, global sync), metis-minconn-const, no innovation,
+queue/FIFO, scoring on, events off, trips written; --pretrip with snapshots every 60 s and an information delay of
+120 s, early requests with a tolerance of 60 s, rerouting in the vehicle with the lead interval + information delay;
+stop delays per line from input/pt-delays/stop-delay-lines.csv, seed 1, no delay recovery.
+"""
+
+config = "input/{version}/berlin-{version}.{pct}pct.pt.routing-trace.config.yml"
+iterations = 2
+repetitions = 1
+extra_args = [
+    # no new plans: innovation is off from the first replanning on, SelectExpBeta keeps the only plan of each person
+    "--set", "replanning.fraction_of_iterations_to_disable_innovation=0",
+    "--pretrip", "--interval", "60", "--information-delay", "120", "--early-requests", "60",
+    "--in-vehicle-rerouting", "--in-vehicle-before-snapshot",
+    "--stop-delay-mean", "181.4", "--stop-delay-seed", "1",
+]
+
+# routers-scaling took at most about 14 min (10pct) and 3 min (1pct) with 8x24, with three iterations instead of two; the
+# limits leave room for the cost of the spans, which is not measured on Lise yet.
+[time_limit]
+"1" = "00:30:00"
+"10" = "01:00:00"
+
+[[grid]]
+pct = [1, 10]
+parts = [16, 64, 128]
+method = ["metis-minconn-const"]
+scoring = [true]
+events = [false]
+traffic = ["queue"]
+link = ["FIFO"]
+routers = ["8x24"]

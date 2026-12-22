@@ -63,6 +63,8 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
   `359371f32d12` (built 2026-12-19, the user's go).
   Since 2026-12-19 (later) `Cargo.lock` pins main 57614395: #375 (`InVehicleRerouting::synchronous`, option
   `--synchronous` of `berlin_iterations_v7`).
+  Since 2026-12-22 `Cargo.lock` pins main f847c21d: #376 (`output.profiling.routing_level`: TRACE only for the spans of
+  the routing requests; TRACE no longer panics with in-vehicle rerouting). Not built on the cluster yet.
 - matsim-berlin on the cluster (`~/scratch/iterations-rust/matsim-berlin`): branch `ph/v7.1.1-dsim` at bd866a13 since
   2026-11-10, jar `matsim-berlin-7.1-SNAPSHOT-v7.1.1-3-gbd866a1.jar` (MATSim 2027.0-PR5260, `--scoring-config`,
   `TripsAndLegsCsvWriter`), built by the user with `./mvnw clean package -DskipTests`. The older jar of ff27314
@@ -1081,6 +1083,8 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
         `phase4.py` takes 10pct 8x24 once these runs are fetched (`INFODELAY_ROUTERS`), else 12x24.
         Submitted on 2026-12-21 with the user's go (cluster repo at 41d2e11, binary `cedd8245da40`): jobs
         9784225-9784235 (odd numbers), output in `output/experiments/submit-routers-infodelay-8x24.log`.
+        All 6 completed (exit 0, 13-17 min), no panic; fetched on 2026-12-22 (svn add, not committed). RTR at g =
+        0/300/600: 1.03k / 2.56k / 2.50k (12x24: 1.09k / 2.72k / 2.77k), g = 120 2.25k.
     - **`routers-interval`** (prepared 2026-12-21, the user asked for it; Δ was 60 in all runs before):
       - **Grid:** 1pct and 10pct, 128 partitions, routers 8x24, g = 120, variants d30, d120 and d600 (`--interval`);
         otherwise the arguments of routers-scaling inveh, whose runs at 128 partitions with 8x24 are the controls
@@ -1092,6 +1096,18 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
         `output/integration/berlin-delays/interval-check-d{600,30}`): both exit 0 in 48-49 s, no contract violation,
         "Timetable stream ended". Lead median 720 s and 150 s; snapshots 0-79 and 0-1593. Requests 18,542 and 17,890,
         failed only 41 and 25 for departures after the end of the run (from 37,336 s and 36,182 s on).
+      - **Submitted** on 2026-12-21 with the user's go (cluster repo at ffbe105, binary `cedd8245da40`): jobs
+        9784282-9784304 (even numbers), output in `output/experiments/submit-routers-interval.log`.
+      - **Results** (all 12 exit 0, 2.5-3 min at 1pct and 14 min at 10pct, no panic; fetched on 2026-12-22, svn add,
+        not committed; figure `rtr_vs_interval` in `phase4.py`; request logs of r1 in the gitignored
+        `output/cluster/phase4`, statistics from a scratchpad script):
+        - **RTR at Δ = 30/60/120/600:** 1pct 4.81k / 5.24k / 6.03k / 7.95k, 10pct 2.29k / 2.25k / 2.18k / 2.01k.
+        - **1pct, faster with Δ:** a larger Δ gives the requests more slack, so fewer answers are late (slack > 0:
+          1,434 / 1,322 / 1,206 / 686 per iteration).
+        - **10pct, slower with Δ:** the late answers with slack > 0 also fall (1,428 -> 575), but all requests of one
+          interval wait for the same snapshot and are then routed at once. The queue of the routers grows (mean 2.5 /
+          6.4 / 17 / 121 ms), and the about 3,000 requests with slack 0 get their answers later: their estimated
+          blocking grows from 24 to 40 s per iteration, the loop from 56.6 to 64.6 s.
     - **`routers-sync` (4.B):**
       - **Code:** `InVehicleRerouting::synchronous` (matsim-vsp/matsim-rust#375, merged as 57614395) and
         `berlin_iterations_v7 --synchronous` (horizon 0 for all pt trips; passengers decide at the same departure as
@@ -1148,6 +1164,44 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
         logs, iteration 1) of routers-scaling inveh 8x24 r1, read from the gitignored `output/cluster/phase4`
         (`--requests`; its request and timetable logs fetched by rsync on 2026-12-21, 179 MB). 648,901 requests per
         iteration, the same in every hour as with 12x24.
+      - **When the simulation waits** (2026-12-21, the user asked for plots on it; drafts A-F in the gitignored
+        `output/cluster/plots-explore/waiting/`, scripts in a scratchpad). The user chose A and C:
+        - **Data:** request logs of routers-scaling inveh r1 with 8x24 and 1x24 at 16/64/128/192 partitions fetched
+          by rsync to the gitignored `output/cluster/phase4` (1.9 GB).
+        - **Estimate:** on the clock of each router, wall_at(t) = earliest arrival of a request with `now` = t (global
+          sync: all partitions at the same sim time). A request is late if sent_ns > wall_at(departure_time); waiting =
+          union of these intervals over all routers (iteration 1). TRACE check in mobsim-c-trace: 78 % of the measured
+          blocking.
+        - **A (loop per partitions, stacked, 8x24):** loop of iteration 1 r1 = simulation without routers
+          (partitioning-schedule-v2, median of iterations 1-2 of both repetitions) + waiting for slack-0 requests +
+          waiting for other late answers + rest. 10pct: loop 58-71 s, waiting about 31 s at every partition count (22-24 s
+          of it slack 0, 2,916 requests), simulation 28 s at 16 and 10 s at 128 partitions; 1pct: loop 23-25 s, waiting
+          about 9.5 s. Rest at 128 partitions grows with the steps of routers-costs: 1pct 1.1 s (snapshots only, no
+          requests) / 6.9 (no-versions) / 10.3 (versions) / 11.9 (inveh with delays), 10pct 3.6 / 10.7 / 13.6 / 16.7 s;
+          what is in it beyond the snapshots (work of the simulation for the requests, waiting the estimate misses) is
+          not known. 1pct at 192: the reference without routers is 10.8 s (6.6-13.1 s per iteration), real, not an
+          error. Not in `phase4.py` yet; waits for `routers-trace`.
+        - **C = `budget_vs_response` in `phase4.py`** (for the paper): 2D histogram of the budget (x, "Wall-clock
+          slack") against the response time (y, "Routing duration"; names chosen by the user), slack 0 in a column left
+          of an axis break, the counts in small print below the x label. 10pct, 128 partitions, 8x24: 4,041 of 648,895 answers late, 2,916
+          of them with slack 0.
+        - **`routers-trace` (4.T, prepared 2026-12-21/22, not submitted):** the arguments of variant inveh in
+          `extra_args` (no variant key), settings `cluster-pt-routers.toml`, routers 8x24, pct 1/10 x partitions 16/64/128,
+          one repetition, two iterations; 6 jobs of 9 nodes, limits 30 min (1pct) and 1 h (10pct), sum of the limits
+          40.5 node hours.
+          - **Routing-only TRACE** (the user wanted it first): `config` =
+            `input/v7.1/berlin-v7.1.<pct>pct.pt.routing-trace.config.yml` with `!CSV`, `level: INFO`,
+            `routing_level: TRACE`. `routing_level` is new in matsim-rust (#376, main f847c21d
+            since 2026-12-22). Full TRACE
+            (`pt.trace.config.yml`) writes about 2 GB per iteration at 1pct and doubles the loop.
+          - **Panic with `--in-vehicle-rerouting`:** "Span should be there!" (`profiling/routing.rs`), because
+            `wants_to_alight` receives the answer outside a routing span. Fixed in the same PR: `on_event` skips spans the layer does not record, and a span
+            `blocking_recv_transfer` measures the waiting for these answers.
+          - **Local check with the fix** (1pct, 8 partitions, 1 router with 4 threads, until 10:00, one run each,
+            gitignored `output/integration/berlin-delays/routing-trace-check-v2`): loop 17.3 s instead of 16.1 s, 28 MB of
+            profiles, requests and plans identical to the control. All 17,703 blocking spans are in the request logs:
+            `request_uuid` is the `request_id` as a decimal number. `sim_time` is always -1; take `now` from the log.
+          - Needs on Lise a `git pull` and a build with that matsim-rust. Do not `fetch` it (see the header of the toml).
       - **RTR, 1pct / 10pct at 128 partitions:** norouters 41.2k / 12.7k, norouters-delays 44.6k / 12.3k (delays
         without routers cost nothing), snapshots 32.6k / 9.63k, no-versions 8.91k / 4.70k, versions 6.01k / 3.30k,
         routers-scaling inveh with delays 5.24k (8x24) / 2.39k (12x24). At 16 partitions: 35.7k / 4.67k, 27.7k /
