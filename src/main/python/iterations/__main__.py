@@ -20,7 +20,7 @@ from .partitions import load_neighbors  # noqa: E402
 from .plots import (OUT_DIR, neighbors_vs_parts, phase_lines, rtr_no_agents, rtr_vs_parts, save,  # noqa: E402
                     scoring_overhead)
 
-GSYNC_LABELS = {"rust": "Rust, global sync"}
+GSYNC_LABELS = None  # the legends name the engines only, the file names say global sync
 # How the rust runs count the neighbors of a partition: main-modes since matsim-rust PR #328 (scaling-v6), all links
 # before (scaling-v5 and older)
 NEIGHBOR_COLUMNS = {"main-modes": "neighbors_main_modes", "all": "neighbors"}

@@ -980,15 +980,16 @@ Notes for Claude. Facts were checked on 2026-10-15; re-check anything that looks
         - `phase2.py` adds QSim to `rtr_vs_parts_schedule` and `phase_lines_schedule` once it is fetched (x axis
           "Partitions (QSim: threads)").
         - 54 of 56 completed (exit 0, 2.5-18.5 min, at most a third of the limits) and were fetched on 2026-12-18
-          to runs-svn (svn add, not committed). Still queued then: 10pct with 1 thread (jobs 9774974-9774975, 3 h
-          each); fetch again once they are done. Every iteration of every run reaches 36:00, also at 0pct, and the
-          logs show `qsim.numberOfThreads` as in the grid.
-        - RTR (median of iterations 1-2, mean of both repetitions): 1 thread 6.54k / 3.10k / 1.56k at 0/1/3pct.
+          to runs-svn. The last two, 10pct with 1 thread (jobs 9774974-9774975), ended later that day (exit 0, 20 min
+          each) and were fetched on 2026-12-22; all 56 are committed in r7071. Every iteration of every run reaches
+          36:00, also at 0pct, and the logs show `qsim.numberOfThreads` as in the grid.
+        - RTR (median of iterations 1-2, mean of both repetitions): 1 thread 6.54k / 3.10k / 1.56k / 513 at
+          0/1/3/10pct.
           Maxima 7.10k (0pct, 4 threads), 3.79k (1pct, 8), 1.93k (3pct, 8-16), 833 (10pct, 32; 2 threads 594).
-          QSim hardly scales: at most 1.1-1.4 times its value at 1-2 threads, and slower again from 32 threads on
+          QSim hardly scales: at most 1.1-1.6 times its value at 1 thread, and slower again from 32 threads on
           (0pct at 64: 3.8k).
         - Against DSim with transit vehicles on the network: at 1 partition / thread, QSim is about as fast at
-          1pct and 3pct (3.10k against 3.38k, 1.56k against 1.41k). DSim's maximum is 2.9 / 3.7 / 5.0 times
+          1/3/10pct (3.10k against 3.38k, 1.56k against 1.41k, 513 against 448). DSim's maximum is 2.9 / 3.7 / 5.0 times
           QSim's at 1/3/10pct. rust schedule (v2) against QSim, maxima: 13 / 16 / 15.
         - Scoring of QSim: 0.05 / 0.14 / 0.45 s at 1/3/10pct, a fifth of DSim's (0.24 / 0.75 / 2.5 s).
     - Inodes before phase 2 (2026-12-14, with the user's approval; before 192.8k of 250k): deleted the per-rank logs

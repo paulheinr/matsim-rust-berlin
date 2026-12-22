@@ -8,7 +8,8 @@ iteration 1 of both, see `load.steady`). The slices:
   phase_lines, neighbors_vs_parts; the same with rust with global sync: rtr_no_agents_gsync, rtr_vs_parts_gsync.
 - pt with transit vehicles: rust with ScheduleBasedTeleportation and global sync (partitioning, variant schedule),
   DSim with the vehicles on the network (dsim-partitioning-schedule) and, once fetched, QSim with the vehicles on the
-  network (qsim-partitioning-schedule; its partitions are threads): rtr_vs_parts_schedule, phase_lines_schedule.
+  network (qsim-partitioning-schedule; its partitions are threads): rtr_vs_parts_schedule; the same without QSim:
+  rtr_vs_parts_schedule_no_qsim and phase_lines_schedule (QSim is not in the phase figure).
 
 dsim-partitioning-v2 replaces the metis-minconn-const runs of dsim-partitioning: ReRoute is replaced by SelectExpBeta
 there, so that DSim's replanning is the plan selection only, as in rust.
@@ -28,19 +29,19 @@ from .partitions import load_neighbors  # noqa: E402
 from .plots import OUT_DIR, neighbors_vs_parts, phase_lines, rtr_no_agents, rtr_vs_parts, save  # noqa: E402
 
 METHOD = "metis-minconn-const"
-EXPERIMENTS = ["partitioning", "dsim-partitioning-v2", "dsim-partitioning-schedule", "qsim-partitioning-schedule"]
+EXPERIMENTS = ["partitioning", "partitioning-schedule-v2", "dsim-partitioning-v2", "dsim-partitioning-schedule",
+               "qsim-partitioning-schedule"]
+# partitioning-schedule-v2 (matsim-rust 970c8f74, with #372) replaces the schedule runs of partitioning (999fe5ea)
+REPLACED = {"partitioning-schedule-v2": "partitioning"}
 # engine -> (variant, global_sync); None: any (DSim has no global sync)
 SLICES = {
     "teleported": {"rust": ("teleported", False), "dsim": ("teleported", None)},
     "gsync": {"rust": ("teleported", True), "dsim": ("teleported", None)},
     "schedule": {"rust": ("schedule", True), "dsim": ("schedule", None), "qsim": ("schedule", None)},
 }
-LABELS = {
-    "teleported": None,
-    "gsync": {"rust": "Rust, global sync"},
-    "schedule": {"rust": "Rust, pt schedule, global sync", "dsim": "DSim (Java), pt on the network",
-                 "qsim": "QSim (Java), pt on the network"},
-}
+# The legends name the engines only (plots.ENGINES); global sync and the pt model are in the file names and the
+# captions
+LABELS = {"teleported": None, "gsync": None, "schedule": None}
 
 
 def pooled(runs: pd.DataFrame) -> pd.DataFrame:
@@ -64,6 +65,9 @@ def select(phases: pd.DataFrame, slice_: dict) -> pd.DataFrame:
 
 def figures(runs: pd.DataFrame) -> dict[str, plt.Figure]:
     phases = pooled(runs)
+    for new, old in REPLACED.items():
+        if new in set(phases["experiment"]):
+            phases = phases[~((phases["experiment"] == old) & (phases["variant"] == "schedule"))]
     tel, gsync, schedule = (select(phases, SLICES[name]) for name in ("teleported", "gsync", "schedule"))
     rtr = rtr_summary(tel)
     keys = set(tel["run_id"])
@@ -75,8 +79,11 @@ def figures(runs: pd.DataFrame) -> dict[str, plt.Figure]:
         "neighbors_vs_parts": neighbors_vs_parts(load_neighbors(tel_runs), "neighbors_main_modes", references={}),
         "rtr_no_agents_gsync": rtr_no_agents(rtr_summary(gsync), LABELS["gsync"]),
         "rtr_vs_parts_gsync": rtr_vs_parts(rtr_summary(gsync), LABELS["gsync"]),
-        "rtr_vs_parts_schedule": threads_label(rtr_vs_parts(rtr_summary(schedule), LABELS["schedule"]), schedule),
-        "phase_lines_schedule": threads_label(phase_lines(phase_summary(schedule)), schedule),
+        "rtr_vs_parts_schedule": threads_label(rtr_vs_parts(rtr_summary(schedule), LABELS["schedule"], share_y=True), schedule),
+        # the same without QSim, which makes the figure crowded
+        "rtr_vs_parts_schedule_no_qsim": rtr_vs_parts(rtr_summary(schedule[schedule["engine"] != "qsim"]),
+                                                      LABELS["schedule"], share_y=True),
+        "phase_lines_schedule": phase_lines(phase_summary(schedule[schedule["engine"] != "qsim"])),
     }
 
 

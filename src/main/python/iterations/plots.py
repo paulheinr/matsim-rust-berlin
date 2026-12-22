@@ -27,13 +27,14 @@ PHASE_COLORS = {"mobsim": "#2a78d6", "scoring": "#eb6834", "replanning": "#1baf7
 # Plot 2 leaves out other: the setup and teardown of the mobsim in both engines, and in DSim also the analyses at the
 # end of an iteration.
 TIMED_PHASES = ["mobsim", "scoring", "replanning"]
-# Engine colors (validated as pair), only where no pct or phase colors are in the same figure: the rust red is too
-# close to the orange of 3 % and of scoring. Line style and marker distinguish the engines everywhere.
-# QSim (since 2026-12-17) as in validation.plots: blue, which passes the validator against the red and the violet. Legends
-# list only the engines in the data, so the figures of rust and DSim alone are unchanged.
-ENGINES = {"rust": {"label": "Rust", "color": "#e34948", "linestyle": "-", "marker": "o"},
-           "dsim": {"label": "DSim (Java)", "color": "#4a3aa7", "linestyle": (0, (4, 2)), "marker": "s"},
-           "qsim": {"label": "QSim (Java)", "color": "#2a78d6", "linestyle": (0, (1, 1.5)), "marker": "^"}}
+# Engine colors (the three validated, all pairs), only where no pct or phase colors are in the same figure: the rust
+# blue is the blue of 1 % and of the mobsim, the DSim red is too close to the orange of 3 % and of scoring. Line style
+# and marker distinguish the engines everywhere. Since 2026-12-21 rust is blue, DSim red and QSim violet (before rust
+# red, DSim violet, QSim blue), as the rust lines of phase 4 (the user wants that). Legends list only the engines in
+# the data.
+ENGINES = {"rust": {"label": "Rust", "color": "#2a78d6", "linestyle": "-", "marker": "o"},
+           "dsim": {"label": "Java (DSim)", "color": "#e34948", "linestyle": (0, (4, 2)), "marker": "s"},
+           "qsim": {"label": "Java (QSim)", "color": "#4a3aa7", "linestyle": (0, (1, 1.5)), "marker": "^"}}
 TITLE = {"fontsize": 9, "fontweight": "bold"}
 PARTS_TICKS = [1, 2, 4, 8, 16, 32, 64, 128, 192]
 NARROW_TICKS = [1, 2, 4, 8, 16, 32, 64, 192]  # 128 and 192 overlap in narrow panels
@@ -108,9 +109,14 @@ def label_points(ax, points: list[tuple[float, float, str, str]]):
     line_points = np.vstack(segments) if segments else np.empty((0, 2))
     labels = [t.get_window_extent(renderer) for t in ax.texts]
     frame = ax.get_window_extent(renderer)
+    anchors = [ax.transData.transform((x, y)) for x, y, _, _ in points]
 
-    for x, y, text, color in points:
-        anchor = ax.transData.transform((x, y))
+    for (x, y, text, color), anchor in zip(points, anchors):
+        # Of two points at the same x, the label of the lower one goes below its point and that of the higher one above
+        # its point, so the labels keep the order of the points (otherwise it is unclear which belongs to which line)
+        same_x = [a for a in anchors if abs(a[0] - anchor[0]) < 8 * px and abs(a[1] - anchor[1]) > 0.02 * px]
+        has_higher = any(a[1] > anchor[1] for a in same_x)
+        has_lower = any(a[1] < anchor[1] for a in same_x)
         best = None
         for dx, dy, ha, va in _LABEL_POSITIONS:
             label = ax.annotate(text, (x, y), xytext=(dx, dy), textcoords="offset points", ha=ha, va=va,
@@ -118,6 +124,10 @@ def label_points(ax, points: list[tuple[float, float, str, str]]):
                                 bbox=dict(boxstyle="round,pad=0.3", facecolor="white",
                                           edgecolor=color, linewidth=0.8))
             box = label.get_window_extent(renderer).padded((_LABEL_PAD + 0.4) * px)  # text + padding + frame
+            center_y = (box.y0 + box.y1) / 2
+            if (has_higher and center_y > anchor[1]) or (has_lower and center_y < anchor[1]):
+                label.remove()
+                continue
             inside = ((line_points[:, 0] >= box.x0) & (line_points[:, 0] <= box.x1)
                       & (line_points[:, 1] >= box.y0) & (line_points[:, 1] <= box.y1))
             cost = (inside.sum() + 30 * sum(box.overlaps(m) for m in markers)
@@ -236,13 +246,32 @@ ZERO_PANEL_COLOR = "#f3f2ee"
 FOUR_PANEL_WIDTH = 8.5  # inches
 
 
-def rtr_vs_parts(rtr: pd.DataFrame, engine_labels: dict | None = None, no_agents: bool = True) -> plt.Figure:
+def four_panel_axes(n_agents: int, gap: bool):
+    """Figure with the panel of 0 % and n_agents panels with agents in one row, the layout of rtr_vs_parts, so that the
+    figures with four panels (RTR, phases) have the same panel sizes. gap leaves a space between 0 % and the others.
+    Returns the figure, the axes of 0 % and the axes with agents (they share the x axis with 0 %)."""
+    fig = plt.figure(figsize=(FOUR_PANEL_WIDTH, 2.6))
+    spacer = [0.25] if gap else []
+    grid = fig.add_gridspec(1, n_agents + 1 + len(spacer), width_ratios=[1] + spacer + [1] * n_agents, wspace=0.12,
+                            left=0.065, right=0.995, bottom=0.2, top=0.88)
+    ax0 = fig.add_subplot(grid[0, 0])
+    agents = [fig.add_subplot(grid[0, i + 1 + len(spacer)], sharex=ax0) for i in range(n_agents)]
+    # fixed position of the y label (the tick labels of the figures differ in width), so that the figures with four
+    # panels have the same extent and the panels line up when the figures are placed above each other
+    ax0.yaxis.set_label_coords(-0.24, 0.5)
+    return fig, ax0, agents
+
+
+def rtr_vs_parts(rtr: pd.DataFrame, engine_labels: dict | None = None, no_agents: bool = True,
+                 share_y: bool = False) -> plt.Figure:
     """Plot 1b: real-time ratio over the number of partitions, one panel per pct (rust with scoring, DSim). The first
     panel is 0 % (no agents) with its own y scale, marked by a tinted background and a gap; the panels with agents
     (1/3/10 %) share one y scale. The maximum of each line and the values at 1 partition (at the most partitions for
     0 %) are marked and labeled. no_agents also draws the lines of 0 % muted in the panels with agents, as the upper
     limit; they do not change the y scale and leave the panel where they are above it. Without data for 0 %, the
-    figure has only the panels with agents. engine_labels: see engine_legend."""
+    figure has only the panels with agents. share_y puts all four panels, 0 % included, on one y scale (for data where
+    0 % is at the level of the runs with agents, e.g. pt with transit vehicles): no gap then, the tint stays.
+    engine_labels: see engine_legend."""
     selected = rtr[rtr["scoring"] & ~rtr["events"]]
     df = selected[selected["pct"] > 0]
     zero = selected[selected["pct"] == 0]
@@ -250,17 +279,15 @@ def rtr_vs_parts(rtr: pd.DataFrame, engine_labels: dict | None = None, no_agents
     offset = 0 if zero.empty else 1  # index of the first panel with agents
     with plt.rc_context(STYLE):
         if offset:
-            fig = plt.figure(figsize=(FOUR_PANEL_WIDTH, 2.6))
-            grid = fig.add_gridspec(1, len(pcts) + 2, width_ratios=[1, 0.25] + [1] * len(pcts), wspace=0.12,
-                                   left=0.065, right=0.995, bottom=0.2, top=0.88)
-            ax0 = fig.add_subplot(grid[0, 0])
-            agents = [fig.add_subplot(grid[0, i + 2], sharex=ax0) for i in range(len(pcts))]
+            fig, ax0, agents = four_panel_axes(len(pcts), gap=not share_y)
             ax0.set_facecolor(ZERO_PANEL_COLOR)
         else:
             fig, axes = plt.subplots(1, len(pcts), figsize=(FULL_WIDTH, 2.6), sharex=True, squeeze=False)
             agents = list(axes.flat)
         for ax in agents[1:]:
             ax.sharey(agents[0])
+        if offset and share_y:
+            agents[0].sharey(ax0)
         ticks = FOUR_PANEL_TICKS if offset else NARROW_TICKS
         labels = {}
         if offset:
@@ -268,8 +295,8 @@ def rtr_vs_parts(rtr: pd.DataFrame, engine_labels: dict | None = None, no_agents
             rtr_axes(ax0, 0, ticks=ticks)
         for i, (ax, pct) in enumerate(zip(agents, pcts)):
             labels[ax] = rtr_lines(ax, df[df["pct"] == pct], label_parts=(1,))
-            rtr_axes(ax, pct, ylabel=i == 0, ticks=ticks)
-            if i > 0:
+            rtr_axes(ax, pct, ylabel=i == 0 and not share_y, ticks=ticks)
+            if i > 0 or share_y:
                 ax.tick_params(labelleft=False)
         (ax0 if offset else agents[0]).set_xlim(right=380)  # room to center the labels of maxima at 192 partitions
         if no_agents and offset:
@@ -291,32 +318,45 @@ def phase_lines(phases: pd.DataFrame) -> plt.Figure:
     """Plot 2: wall time of mobsim, scoring and replanning per iteration over the partitions,
     logarithmic, one panel per pct on one y axis. Color: phase; line style and marker: engine as in plot 1 (the engine
     colors are not used next to the phase colors). Values below 1 ms, the resolution of the DSim logfile, are left
-    out."""
+    out. The panel of 0 % has the tinted background of the RTR figures and shows only the mobsim (scoring and
+    replanning of an empty population are not of interest)."""
     df = phases[phases["scoring"] & ~phases["events"]]
     floor = 1e-3
     pcts = sorted(df["pct"].unique())
     with plt.rc_context(STYLE):
-        fig, axes = plt.subplots(1, len(pcts), figsize=(FULL_WIDTH, 2.6), sharex=True, sharey=True, squeeze=False)
+        if pcts[0] == 0:  # the layout of rtr_vs_parts with one y axis (share_y)
+            fig, ax0, agents = four_panel_axes(len(pcts) - 1, gap=False)
+            axes = np.array([[ax0, *agents]])
+            for ax in axes.flat[1:]:
+                ax.sharey(ax0)
+                ax.tick_params(labelleft=False)
+        else:
+            fig, axes = plt.subplots(1, len(pcts), figsize=(FULL_WIDTH, 2.6), sharex=True, sharey=True, squeeze=False)
         for ax, pct in zip(axes.flat, pcts):
             for engine, style in ENGINES.items():
                 values = (df[(df["pct"] == pct) & (df["engine"] == engine)]
                           .pivot_table(index="parts", columns="phase", values="seconds").sort_index())
-                for phase in TIMED_PHASES:
+                for phase in TIMED_PHASES[:1] if pct == 0 else TIMED_PHASES:
                     line = values.get(phase, pd.Series(dtype=float))
                     line = line[line >= floor]
                     ax.plot(line.index, line, color=PHASE_COLORS[phase], linestyle=style["linestyle"],
                             marker=style["marker"], markeredgecolor="white", markeredgewidth=0.6)
-            parts_axis(ax, ticks=[1, 4, 16, 64, 192])
+            parts_axis(ax, ticks=FOUR_PANEL_TICKS)
             log_y(ax, minor_grid=False)
             ax.set_title(pct_label(pct), loc="left", **TITLE)
+            if pct == 0:
+                ax.set_facecolor(ZERO_PANEL_COLOR)
         axes[0, 0].set_ylabel("Seconds per iteration")
+        if pcts[0] == 0:
+            axes[0, 0].set_xlim(right=380)  # as in rtr_vs_parts (x is shared; parts_axis sets it for every panel)
 
         handles = ([Line2D([], [], color=PHASE_COLORS[p], label=p.capitalize()) for p in TIMED_PHASES]
                    + [Line2D([], [], color=MUTED, linestyle=s["linestyle"], marker=s["marker"], label=s["label"])
                       for s in present(df).values()])
         fig.legend(handles=handles, ncols=len(handles), loc="lower center", bbox_to_anchor=(0.5, 1.0),
                    handlelength=2.6)
-        fig.tight_layout(w_pad=1.0)
+        if pcts[0] != 0:
+            fig.tight_layout(w_pad=1.0)
         setting_note(fig, df)
     return fig
 
